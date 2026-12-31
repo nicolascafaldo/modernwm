@@ -83,6 +83,7 @@ SCREENCOPY_CLIENT_PROTO_H  := src/compositor/wlr-screencopy-unstable-v1-client-p
 SCREENCOPY_PROTO_C         := src/compositor/wlr-screencopy-unstable-v1-protocol.c
 DATACTRL_CLIENT_PROTO_H    := src/compositor/wlr-data-control-unstable-v1-client-protocol.h
 DATACTRL_PROTO_C           := src/compositor/wlr-data-control-unstable-v1-protocol.c
+OUTPOWER_PROTO_H           := src/compositor/wlr-output-power-management-unstable-v1-protocol.h
 
 # Protocol XML paths + atomic per-file scanner targets (safe under make -j)
 PROTO_DIR_WK       = $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols 2>/dev/null)
@@ -92,6 +93,7 @@ LAYER_SHELL_XML    = $(if $(wildcard $(WLR_PROTO_DIR_WK)/unstable/wlr-layer-shel
 EXT_LOCK_XML       = $(PROTO_DIR_WK)/staging/ext-session-lock/ext-session-lock-v1.xml
 SCREENCOPY_XML     = $(if $(wildcard $(WLR_PROTO_DIR_WK)/unstable/wlr-screencopy-unstable-v1.xml),$(WLR_PROTO_DIR_WK)/unstable/wlr-screencopy-unstable-v1.xml,src/compositor/protocols/wlr-screencopy-unstable-v1.xml)
 DATACTRL_XML       = $(if $(wildcard $(WLR_PROTO_DIR_WK)/unstable/wlr-data-control-unstable-v1.xml),$(WLR_PROTO_DIR_WK)/unstable/wlr-data-control-unstable-v1.xml,src/compositor/protocols/wlr-data-control-unstable-v1.xml)
+OUTPOWER_XML       = $(if $(wildcard $(WLR_PROTO_DIR_WK)/unstable/wlr-output-power-management-unstable-v1.xml),$(WLR_PROTO_DIR_WK)/unstable/wlr-output-power-management-unstable-v1.xml,src/compositor/protocols/wlr-output-power-management-unstable-v1.xml)
 
 $(PROTO_H):
 	@command -v "$(WAYLAND_SCANNER)" >/dev/null 2>&1 || { echo "[modernwm:error] $(WAYLAND_SCANNER) not found. Run 'make deps' first."; exit 1; }
@@ -153,6 +155,11 @@ $(DATACTRL_PROTO_C):
 	@test -f "$(DATACTRL_XML)" || { echo "[modernwm:error] wlr-data-control-unstable-v1.xml not found."; exit 1; }
 	@t="$@.tmp.$$$$"; "$(WAYLAND_SCANNER)" private-code "$(DATACTRL_XML)" "$$t" && mv -f "$$t" "$@"
 
+$(OUTPOWER_PROTO_H):
+	@command -v "$(WAYLAND_SCANNER)" >/dev/null 2>&1 || { echo "[modernwm:error] $(WAYLAND_SCANNER) not found. Run 'make deps' first."; exit 1; }
+	@test -f "$(OUTPOWER_XML)" || { echo "[modernwm:error] wlr-output-power-management-unstable-v1.xml not found."; exit 1; }
+	@t="$@.tmp.$$$$"; "$(WAYLAND_SCANNER)" server-header "$(OUTPOWER_XML)" "$$t" && mv -f "$$t" "$@"
+
 .PHONY: all build native compositor launcher mmenu mlock mnotify mshot mclip msandbox mtrash waykeyd waykey-cli pam-waykey waykey config-cli deps build-check \
         install install-native uninstall clean-install fresh \
         run config-run test mutate tarball rpm clean help
@@ -205,7 +212,7 @@ help:
 
 compositor: $(COMP_BIN)
 
-$(COMP_BIN): $(COMP_SRC) $(PROTO_H) $(PROTO_C) $(LAYER_PROTO_H) $(LAYER_PROTO_C)
+$(COMP_BIN): $(COMP_SRC) $(PROTO_H) $(PROTO_C) $(LAYER_PROTO_H) $(LAYER_PROTO_C) $(OUTPOWER_PROTO_H)
 	@command -v "$(CC)" >/dev/null 2>&1 || { echo "[modernwm:error] $(CC) not found. Run 'make deps' first."; exit 1; }
 	@command -v "$(PKG_CONFIG)" >/dev/null 2>&1 || { echo "[modernwm:error] $(PKG_CONFIG) not found. Run 'make deps' first."; exit 1; }
 	@command -v "$(WAYLAND_SCANNER)" >/dev/null 2>&1 || { echo "[modernwm:error] $(WAYLAND_SCANNER) not found. Run 'make deps' first."; exit 1; }
@@ -720,7 +727,8 @@ tarball:
 	      "$$stage/src/compositor/wlr-layer-shell-unstable-v1-protocol.c" \
 	      "$$stage/src/compositor/ext-session-lock-v1-client-protocol.h" "$$stage/src/compositor/ext-session-lock-v1-protocol.c" \
 	      "$$stage/src/compositor/wlr-screencopy-unstable-v1-client-protocol.h" "$$stage/src/compositor/wlr-screencopy-unstable-v1-protocol.c" \
-	      "$$stage/src/compositor/wlr-data-control-unstable-v1-client-protocol.h" "$$stage/src/compositor/wlr-data-control-unstable-v1-protocol.c"; \
+	      "$$stage/src/compositor/wlr-data-control-unstable-v1-client-protocol.h" "$$stage/src/compositor/wlr-data-control-unstable-v1-protocol.c" \
+	      "$$stage/src/compositor/wlr-output-power-management-unstable-v1-protocol.h"; \
 	tar -C "$$tmpdir" -czf "$(CURDIR)/$(TARBALL)" "$(PKG_NAME)-$(PKG_VER)"; \
 	rm -rf -- "$$tmpdir"; \
 	echo "[modernwm] Created $(TARBALL)"
@@ -740,4 +748,5 @@ clean:
 		"$(EXT_LOCK_CLIENT_PROTO_H)" "$(EXT_LOCK_PROTO_C)" \
 		"$(SCREENCOPY_CLIENT_PROTO_H)" "$(SCREENCOPY_PROTO_C)" \
 		"$(DATACTRL_CLIENT_PROTO_H)" "$(DATACTRL_PROTO_C)" \
+		"$(OUTPOWER_PROTO_H)" \
 		"$(TARBALL)"
