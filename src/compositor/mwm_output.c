@@ -160,7 +160,7 @@ static bool modernwm_should_tear_output(struct modernwm_server *server) {
 #ifdef MODERNWM_HAS_TEARING_CONTROL
   if (!server || !server->tearing_control_mgr) return false;
   if (!server->monocle_fullscreen || server->layout_tx_active ||
-      server->sys_menu_open || server->launcher_open || server->session_locked) {
+      server->launcher_open || server->session_locked) {
     return false;
   }
   if (!server->focused_window || !server->focused_window->mapped) return false;

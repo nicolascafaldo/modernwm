@@ -1404,15 +1404,14 @@ void focus_layer_surface(struct modernwm_server *server,
   }
   server->focused_layer = ls;
   if (!ls) {
-    if (server->focused_window &&
-        !server->sys_menu_open && !server->launcher_open) {
+    if (server->focused_window && !server->launcher_open) {
       focus_window(server, server->focused_window);
     } else {
       wlr_seat_keyboard_notify_clear_focus(server->seat);
     }
     return;
   }
-  if (!server->sys_menu_open && !server->launcher_open) {
+  if (!server->launcher_open) {
     struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
     if (kb) {
       wlr_seat_keyboard_notify_enter(server->seat, ls->layer_surface->surface,

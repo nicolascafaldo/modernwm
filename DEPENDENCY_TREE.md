@@ -312,7 +312,7 @@ modernwm-compositor (mwm_main.c:main)
 │   ├── layer-shell
 │   └── xdg-decoration
 ├── mwm_output: connect outputs, modes, scale, color management
-├── mwm_input:  seats, keyboards, pointer, touch, keybinds, XP tray actions
+├── mwm_input:  seats, keyboards, pointer, touch, keybinds, HUD actions
 ├── mwm_shell:  toplevels/popups/layer surfaces/session locks, focus
 ├── mwm_tiling: workspace list ("windows"), dwindle / fibonacci / master /
 │               centered-master / columns / monocle / float, window rules

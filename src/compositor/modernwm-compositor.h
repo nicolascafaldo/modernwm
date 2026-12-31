@@ -48,8 +48,6 @@
 #define MODERNWM_HUD_MARGIN_Y 8
 #define MODERNWM_HUD_RADIUS 10
 #define MODERNWM_HUD_RESERVED_H (MODERNWM_HUD_HEIGHT + MODERNWM_HUD_MARGIN_Y + 4)
-#define MODERNWM_XP_MENU_W 464
-#define MODERNWM_XP_MENU_H 444
 #define MODERNWM_LAUNCHER_W 576
 #define MODERNWM_LAUNCHER_H 456
 
@@ -555,14 +553,12 @@ struct modernwm_server {
   struct wlr_scene_buffer *win_border_scene_buf;
   struct wlr_scene_buffer *hud_scene_buf;
   struct wlr_scene_buffer *tooltip_scene_buf;
-  struct wlr_scene_buffer *menu_scene_buf;
   struct wlr_scene_buffer *launcher_scene_buf;
   struct modernwm_slab_pool wallpaper_pool;
   struct modernwm_slab_pool win_fx_pool;
   struct modernwm_slab_pool win_border_pool;
   struct modernwm_slab_pool hud_pool;
   struct modernwm_slab_pool tooltip_pool;
-  struct modernwm_slab_pool menu_pool;
   struct modernwm_slab_pool launcher_pool;
 
   /* Built-in Wallpaper Setter state & decoded pixel caches */
@@ -611,7 +607,7 @@ struct modernwm_server {
   struct modernwm_tile_rect visible_tiles[64];
   int visible_tile_count;
 
-  /* System menu command (default: "mmenu" or built-in "xp-tray") */
+  /* System menu command (default: "mmenu") */
   char system_menu_cmd[256];
 
   struct wlr_compositor *wlr_compositor;
@@ -850,11 +846,7 @@ struct modernwm_server {
   } custom_binds[MODERNWM_MAX_CUSTOM_BINDS];
   int custom_bind_count;
 
-  /* Built-in Start Menu Tray & Application Launcher state */
-  bool sys_menu_open;
-  bool menu_dirty;
-  int sys_menu_selected;
-  int sys_menu_hover;
+  /* Built-in Application Launcher state */
   bool launcher_open;
   bool launcher_dirty;
   char launcher_query[128];

@@ -827,7 +827,7 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
         "show_volume = false\n"
         "show_media = true\n\n"
         "[menu]\n"
-        "# System menu: mmenu (layer-shell system menu), xp-tray, launcher, terminal, or custom command\n"
+        "# System menu: mmenu (layer-shell system menu), launcher, terminal, or custom command\n"
         "command = \"mmenu\"\n\n"
         "[session]\n"
         "polkit_agent = \"auto\"\n"
@@ -1210,6 +1210,11 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
             strcmp(key, "menu_cmd") == 0) {
           parse_trimmed_quoted(val_raw, server->system_menu_cmd,
                                sizeof(server->system_menu_cmd));
+          if (strcasecmp(server->system_menu_cmd, "xp-tray") == 0 ||
+              strcasecmp(server->system_menu_cmd, "tray") == 0) {
+            snprintf(server->system_menu_cmd, sizeof(server->system_menu_cmd),
+                     "mmenu");
+          }
         } else if (strcmp(key, "menu_mode") == 0) {
           char mode[32];
           parse_trimmed_quoted(val_raw, mode, sizeof(mode));
@@ -1556,7 +1561,6 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
     if (server->focused_window) {
       focus_window(server, server->focused_window);
     }
-    server->menu_dirty = true;
     server->launcher_dirty = true;
     server->win_fx_dirty = true;
     server->wallpaper_dirty = true;

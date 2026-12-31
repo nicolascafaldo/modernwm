@@ -1818,47 +1818,16 @@ void wake_overlay_loop(struct modernwm_server *server) {
 
 
 void close_overlays(struct modernwm_server *server) {
-  bool had_overlay = server->sys_menu_open || server->launcher_open;
-  server->sys_menu_open = false;
-  server->menu_dirty = false;
-  server->sys_menu_hover = -1;
+  bool had_overlay = server->launcher_open;
   server->launcher_open = false;
   server->launcher_dirty = false;
   server->launcher_hover = -1;
-  if (server->menu_scene_buf) {
-    wlr_scene_node_set_enabled(&server->menu_scene_buf->node, false);
-  }
   if (server->launcher_scene_buf) {
     wlr_scene_node_set_enabled(&server->launcher_scene_buf->node, false);
   }
   if (had_overlay && server->focused_window) {
     focus_window(server, server->focused_window);
   }
-  wake_compositor_loop(server);
-}
-
-void toggle_sys_menu(struct modernwm_server *server) {
-  if (server->sys_menu_open) {
-    close_overlays(server);
-    return;
-  }
-  server->launcher_open = false;
-  server->launcher_dirty = false;
-  if (server->launcher_scene_buf) {
-    wlr_scene_node_set_enabled(&server->launcher_scene_buf->node, false);
-  }
-  server->sys_menu_open = true;
-  server->menu_dirty = true;
-  server->sys_menu_selected = -1;
-  struct wlr_box mbox = {0};
-  get_primary_output_box(server, &mbox, NULL);
-  server->sys_menu_hover =
-      server->cursor
-          ? modernwm_xp_menu_hover_at(server, mbox.width, mbox.height,
-                                    server->cursor->x - mbox.x,
-                                    server->cursor->y - mbox.y)
-          : -1;
-  wlr_seat_keyboard_notify_clear_focus(server->seat);
   wake_compositor_loop(server);
 }
 
@@ -2099,11 +2068,6 @@ int filter_launcher_apps(const struct modernwm_server *server,
 }
 
 void open_launcher(struct modernwm_server *server) {
-  server->sys_menu_open = false;
-  server->menu_dirty = false;
-  if (server->menu_scene_buf) {
-    wlr_scene_node_set_enabled(&server->menu_scene_buf->node, false);
-  }
   scan_desktop_applications(server);
   server->launcher_open = true;
   server->launcher_dirty = true;
@@ -2148,7 +2112,7 @@ void launch_app_entry(struct modernwm_server *server,
   }
 }
 
-/* System Menu / Alt+M handler: opens built-in Start Menu, launcher, terminal, or custom cmd */
+/* System Menu / Alt+M handler: opens mmenu (default), launcher, terminal, or custom cmd */
 void open_system_menu_action(struct modernwm_server *server) {
   if (server->system_menu_cmd[0] != '\0') {
     if (strcasecmp(server->system_menu_cmd, "terminal") == 0) {
@@ -2166,6 +2130,6 @@ void open_system_menu_action(struct modernwm_server *server) {
       return;
     }
   }
-  toggle_sys_menu(server);
+  spawn_command("mmenu");
 }
 

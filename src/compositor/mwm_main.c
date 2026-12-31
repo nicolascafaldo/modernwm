@@ -805,7 +805,6 @@ int main(int argc, char *argv[]) {
   modernwm_slab_pool_destroy(&server->win_fx_pool);
   modernwm_slab_pool_destroy(&server->win_border_pool);
   modernwm_slab_pool_destroy(&server->hud_pool);
-  modernwm_slab_pool_destroy(&server->menu_pool);
   modernwm_slab_pool_destroy(&server->launcher_pool);
   modernwm_slab_pool_destroy(&server->tooltip_pool);
   free(server->win_fx_qbuf);

@@ -1520,12 +1520,9 @@ static int build_gui_layout(ModernwmConfigState *s, int tab_idx, int pane_w,
     GuiWidget *mlbl = gw_add(arr, &cnt, GW_LABEL, false, pad, y, cw, 16);
     if (mlbl) mwm_cfg_safe_copy(mlbl->sublabel, sizeof(mlbl->sublabel), "Start Menu Backend (Alt+M / Bar Start button)");
     y += 22;
-    static const char *mopts[4] = {"mmenu", "xp-tray", "launcher", "terminal"};
-    for (int i = 0; i < 4; i++) {
-      int bx = pad + i * (col4_w + gap);
-      int cur_bw = (i == 3) ? (cw - i * (col4_w + gap)) : col4_w;
-      gw_seg_str(arr, &cnt, bx, y, cur_bw, mopts[i], s->menu_command, sizeof(s->menu_command), mopts[i], pal->panel_bg);
-    }
+    gw_seg_str(arr, &cnt, pad, y, col3_w, "mmenu", s->menu_command, sizeof(s->menu_command), "mmenu", pal->panel_bg);
+    gw_seg_str(arr, &cnt, col3_x1, y, col3_w, "launcher", s->menu_command, sizeof(s->menu_command), "launcher", pal->panel_bg);
+    gw_seg_str(arr, &cnt, col3_x2, y, col3_w3, "terminal", s->menu_command, sizeof(s->menu_command), "terminal", pal->panel_bg);
     y += 34 + 10;
   } else if (strcmp(tab, "keybinds") == 0) {
     gw_title(arr, &cnt, &y, pad, cw, "Shortcuts & Keybinds",

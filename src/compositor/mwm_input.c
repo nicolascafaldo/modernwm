@@ -370,52 +370,6 @@ static bool handle_compositor_keybinding(struct modernwm_server *server,
   return false;
 }
 
-static void execute_xp_menu_action(struct modernwm_server *server,
-                                   enum modernwm_xp_menu_action act, int arg) {
-  switch (act) {
-    case MODERNWM_XP_CLOSE:
-      close_overlays(server);
-      break;
-    case MODERNWM_XP_LAUNCHER:
-      open_launcher(server);
-      break;
-    case MODERNWM_XP_TERMINAL:
-      close_overlays(server);
-      spawn_default_terminal_ws(server);
-      break;
-    case MODERNWM_XP_BROWSER:
-      close_overlays(server);
-      spawn_default_browser_ws(server);
-      break;
-    case MODERNWM_XP_FILES:
-      close_overlays(server);
-      spawn_default_file_manager_ws(server);
-      break;
-    case MODERNWM_XP_TUI:
-      close_overlays(server);
-      launch_config_tui();
-      break;
-    case MODERNWM_XP_CYCLE_LAYOUT:
-      close_overlays(server);
-      cycle_tiling_layout(server);
-      break;
-    case MODERNWM_XP_RELOAD:
-      close_overlays(server);
-      ensure_user_config_and_load(server, true);
-      break;
-    case MODERNWM_XP_WORKSPACE:
-      close_overlays(server);
-      if (arg >= 0) switch_to_workspace(server, arg);
-      break;
-    case MODERNWM_XP_EXIT:
-      wl_display_terminate(server->wl_display);
-      break;
-    case MODERNWM_XP_NONE:
-    default:
-      break;
-  }
-}
-
 static void update_xkb_hud_state(struct modernwm_server *server, struct wlr_keyboard *wlr_kb);
 
 static void keyboard_handle_modifiers(struct wl_listener *listener, void *data) {
@@ -632,48 +586,6 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
             wake_compositor_loop(server);
           }
         }
-      }
-      return;
-    }
-
-    if (server->sys_menu_open) {
-      xkb_keysym_t sym = nsyms > 0 ? syms[0] : XKB_KEY_NoSymbol;
-      if (sym == XKB_KEY_Escape || matches_keybind_spec(mods, sym, &server->kb_system_menu)) {
-        close_overlays(server);
-        return;
-      }
-      if (alt || super || ctrl) {
-        if (!handle_compositor_keybinding(server, mods, sym) && nraw > 0) {
-          handle_compositor_keybinding(server, mods, raw_syms[0]);
-        }
-        return;
-      }
-      if (sym == XKB_KEY_Up || sym == XKB_KEY_k) {
-        server->sys_menu_hover = -1;
-        if (server->sys_menu_selected < 0) server->sys_menu_selected = 5;
-        else server->sys_menu_selected = (server->sys_menu_selected + 5) % 6;
-        server->menu_dirty = true;
-        wake_compositor_loop(server);
-        return;
-      }
-      if (sym == XKB_KEY_Down || sym == XKB_KEY_j) {
-        server->sys_menu_hover = -1;
-        if (server->sys_menu_selected < 0) server->sys_menu_selected = 0;
-        else server->sys_menu_selected = (server->sys_menu_selected + 1) % 6;
-        server->menu_dirty = true;
-        wake_compositor_loop(server);
-        return;
-      }
-      if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) {
-        static const enum modernwm_xp_menu_action map[6] = {
-            MODERNWM_XP_LAUNCHER, MODERNWM_XP_TERMINAL, MODERNWM_XP_BROWSER,
-            MODERNWM_XP_TUI, MODERNWM_XP_FILES, MODERNWM_XP_RELOAD};
-        int idx = (server->sys_menu_hover >= 0 && server->sys_menu_hover < 6)
-                      ? server->sys_menu_hover
-                      : server->sys_menu_selected;
-        if (idx < 0 || idx >= 6) idx = 0;
-        execute_xp_menu_action(server, map[idx], -1);
-        return;
       }
       return;
     }
@@ -1272,27 +1184,6 @@ void process_cursor_motion(struct modernwm_server *server, uint32_t time) {
     return;
   }
 
-  if (server->sys_menu_open) {
-    if (server->hud_hover_action != MODERNWM_HUD_ACT_NONE) {
-      server->hud_hover_action = MODERNWM_HUD_ACT_NONE;
-      server->hud_hover_arg = -1;
-      server->hud_dirty = true;
-      server->tooltip_dirty = true;
-    }
-    int hover = modernwm_xp_menu_hover_at(server, out_box.width, out_box.height,
-                                        server->cursor->x - out_box.x,
-                                        server->cursor->y - out_box.y);
-    if (hover != server->sys_menu_hover || server->sys_menu_selected != -1) {
-      server->sys_menu_hover = hover;
-      server->sys_menu_selected = -1;
-      server->menu_dirty = true;
-      wake_overlay_loop(server);
-    }
-    wlr_cursor_set_xcursor(server->cursor, server->cursor_mgr, "default");
-    wlr_seat_pointer_clear_focus(server->seat);
-    return;
-  }
-
   if (server->launcher_open) {
     if (server->hud_hover_action != MODERNWM_HUD_ACT_NONE) {
       server->hud_hover_action = MODERNWM_HUD_ACT_NONE;
@@ -1430,7 +1321,7 @@ void server_cursor_motion(struct wl_listener *listener, void *data) {
   double dy = event->delta_y;
 #ifdef MODERNWM_HAS_POINTER_CONSTRAINTS
   if (server->active_pointer_constraint && !server->session_locked &&
-      !server->sys_menu_open && !server->launcher_open) {
+      !server->launcher_open) {
     struct wlr_pointer_constraint_v1 *c = server->active_pointer_constraint;
     if (c->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) {
       return;
@@ -1546,20 +1437,6 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
     return;
   }
 
-  /* Clicks on open XP System Menu Tray */
-  if (event->button == BTN_LEFT && server->sys_menu_open) {
-    enum modernwm_xp_menu_action xp_act = MODERNWM_XP_NONE;
-    int xp_arg = -1;
-    if (modernwm_xp_menu_hit_test(server, out_box.width, out_box.height,
-                                local_cx, local_cy,
-                                &xp_act, &xp_arg)) {
-      execute_xp_menu_action(server, xp_act, xp_arg);
-      return;
-    }
-    close_overlays(server);
-    return;
-  }
-
   /* Clicks in built-in HUD (unless external mbar owns the bar) */
   bool show_hud = server->status_bar_enabled && !server->external_mbar_mapped &&
                   !server->monocle_fullscreen;
@@ -1619,7 +1496,7 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
       }
       switch (hud_act) {
         case MODERNWM_HUD_ACT_START_MENU:
-          toggle_sys_menu(server);
+          open_system_menu_action(server);
           break;
         case MODERNWM_HUD_ACT_APPS:
           toggle_launcher(server);
@@ -1755,10 +1632,6 @@ void server_cursor_axis(struct wl_listener *listener, void *data) {
         wake_compositor_loop(server);
       }
     }
-    return;
-  }
-
-  if (server->sys_menu_open) {
     return;
   }
 
@@ -2162,7 +2035,7 @@ void mwm_update_pointer_constraint_for_focus(struct modernwm_server *server,
                                              struct wlr_surface *surface) {
   if (!server || !server->pointer_constraints || !server->seat) return;
   struct wlr_pointer_constraint_v1 *next = NULL;
-  if (surface && !server->session_locked && !server->sys_menu_open && !server->launcher_open) {
+  if (surface && !server->session_locked && !server->launcher_open) {
     next = wlr_pointer_constraints_v1_constraint_for_surface(
         server->pointer_constraints, surface, server->seat);
   }

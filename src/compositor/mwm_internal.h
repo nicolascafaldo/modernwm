@@ -284,7 +284,6 @@ bool schedule_all_outputs_frame(struct modernwm_server *server);
 void wake_compositor_loop(struct modernwm_server *server);
 void wake_overlay_loop(struct modernwm_server *server);
 void close_overlays(struct modernwm_server *server);
-void toggle_sys_menu(struct modernwm_server *server);
 int filter_launcher_apps(const struct modernwm_server *server,
                                 int *out_indices, int max_out);
 void open_launcher(struct modernwm_server *server);

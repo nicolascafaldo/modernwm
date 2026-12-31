@@ -910,7 +910,11 @@ static bool load_config(ModernwmConfigState *s) {
     } else if (strcmp(sec, "menu") == 0 || strcmp(sec, "stable_black_hole") == 0) {
       if (strcmp(key, "command") == 0 || strcmp(key, "menu_command") == 0 ||
           strcmp(key, "menu_cmd") == 0 || strcmp(key, "menu_mode") == 0) {
-        safe_copy(s->menu_command, sizeof(s->menu_command), val[0] ? val : "mmenu");
+        const char *mval = (!val[0] || strcasecmp(val, "xp-tray") == 0 ||
+                            strcasecmp(val, "tray") == 0)
+                               ? "mmenu"
+                               : val;
+        safe_copy(s->menu_command, sizeof(s->menu_command), mval);
       } else {
         preserve_key(s, sec, trim_inplace(raw));   /* no known match -> preserve verbatim */
       }

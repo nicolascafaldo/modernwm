@@ -241,7 +241,7 @@ Keybinds inside ModernWM compositor:
   Alt+W                  Launch default Wayland browser
   Alt+E                  Launch file manager
   Alt+D                  Open Application Launcher (modernwm-launcher / built-in)
-  Alt+M                  Toggle System Menu (mmenu / XP tray)
+  Alt+M                  Toggle System Menu (mmenu)
   Alt+T                  Launch ModernWM Configuration (mwm-config-cli)
   Alt+K / Alt+Shift+K    Close active window cleanly / SIGKILL active window
   Alt+G                  Cycle Autotiler layout (Dwindle / Fibonacci / Master / Centered-Master / Columns / Monocle / Float)

@@ -95,10 +95,6 @@ bool build_scene_backdrop(struct modernwm_server *server) {
   if (!server->hud_scene_buf) return false;
   wlr_scene_node_set_position(&server->hud_scene_buf->node, 0, 0);
 
-  server->menu_scene_buf = wlr_scene_buffer_create(server->hud_tree, NULL);
-  if (!server->menu_scene_buf) return false;
-  wlr_scene_node_set_enabled(&server->menu_scene_buf->node, false);
-
   server->launcher_scene_buf = wlr_scene_buffer_create(server->hud_tree, NULL);
   if (!server->launcher_scene_buf) return false;
   wlr_scene_node_set_enabled(&server->launcher_scene_buf->node, false);
@@ -1127,7 +1123,7 @@ void arrange_tiled_windows(struct modernwm_server *server) {
 void focus_window(struct modernwm_server *server, struct modernwm_window *window) {
   if (window && window->is_override_redirect) {
     struct wlr_surface *ors = window_surface(window);
-    if (ors && !server->session_locked && !server->sys_menu_open && !server->launcher_open) {
+    if (ors && !server->session_locked && !server->launcher_open) {
       struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
       if (kb) {
         wlr_seat_keyboard_notify_enter(server->seat, ors,
@@ -1143,7 +1139,7 @@ void focus_window(struct modernwm_server *server, struct modernwm_window *window
       wlr_scene_node_raise_to_top(&window->scene_tree->node);
     }
     struct wlr_surface *surf = window_surface(window);
-    if (surf && !server->session_locked && !server->sys_menu_open && !server->launcher_open &&
+    if (surf && !server->session_locked && !server->launcher_open &&
         server->seat->keyboard_state.focused_surface != surf) {
       struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
       if (kb) {
@@ -1185,7 +1181,7 @@ void focus_window(struct modernwm_server *server, struct modernwm_window *window
   window_set_activated(window, true);
   mwm_clipboard_sync_for_focus(server, window);
   struct wlr_surface *surf = window_surface(window);
-  if (surf && !server->session_locked && !server->sys_menu_open && !server->launcher_open) {
+  if (surf && !server->session_locked && !server->launcher_open) {
     struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
     if (kb && server->seat->keyboard_state.focused_surface != surf) {
       wlr_seat_keyboard_notify_enter(server->seat, surf,
@@ -1782,8 +1778,7 @@ void update_desktop_scene(struct modernwm_server *server) {
   }
 
   bool show_hud = server->status_bar_enabled && !server->external_mbar_mapped &&
-                  (!server->monocle_fullscreen ||
-                   server->sys_menu_open || server->launcher_open);
+                  (!server->monocle_fullscreen || server->launcher_open);
   if (server->hud_scene_buf && server->hud_scene_buf->node.enabled != show_hud) {
     wlr_scene_node_set_enabled(&server->hud_scene_buf->node, show_hud);
     if (show_hud) server->hud_dirty = true;
@@ -1803,36 +1798,6 @@ void update_desktop_scene(struct modernwm_server *server) {
       server->hud_dirty = false;
       server->hud_last_render_sec = now_sec;
       modernwm_render_hud_frame(server, out_w);
-    }
-  }
-
-  /* System Menu Tray */
-  if (server->menu_scene_buf) {
-    bool was_enabled = server->menu_scene_buf->node.enabled;
-    if (was_enabled != server->sys_menu_open) {
-      wlr_scene_node_set_enabled(&server->menu_scene_buf->node, server->sys_menu_open);
-    }
-    if (server->sys_menu_open) {
-      int hud_my = modernwm_hud_margin_y(server);
-      int menu_gap = server->status_bar_floating ? 6 : 2;
-      int mx = out_x + (server->status_bar_floating ? MODERNWM_HUD_MARGIN_X : 8);
-      bool reserve_bar = server->status_bar_enabled && !server->external_mbar_mapped;
-      int my = server->status_bar_bottom
-                   ? (out_y + out_h -
-                      (reserve_bar ? (hud_my + MODERNWM_HUD_HEIGHT + menu_gap) : 8) -
-                      MODERNWM_XP_MENU_H)
-                   : (out_y + (reserve_bar ? (hud_my + MODERNWM_HUD_HEIGHT + menu_gap) : 8));
-      if (my < out_y + 8) my = out_y + 8;
-      if (server->menu_scene_buf->node.x != mx || server->menu_scene_buf->node.y != my) {
-        wlr_scene_node_set_position(&server->menu_scene_buf->node, mx, my);
-      }
-      if (!was_enabled || server->menu_dirty) {
-        wlr_scene_node_raise_to_top(&server->menu_scene_buf->node);
-      }
-      if (server->menu_dirty) {
-        server->menu_dirty = false;
-        modernwm_render_xp_menu(server);
-      }
     }
   }
 
@@ -1864,7 +1829,7 @@ void update_desktop_scene(struct modernwm_server *server) {
 
   /* Status Bar Hover Tooltip / Pinned Calendar Popover */
   if (server->tooltip_scene_buf) {
-    bool want_tip = show_hud && !server->sys_menu_open && !server->launcher_open &&
+    bool want_tip = show_hud && !server->launcher_open &&
                     (server->hud_hover_action != MODERNWM_HUD_ACT_NONE ||
                      server->clock_popup_pinned);
     if (!want_tip) {
