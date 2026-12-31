@@ -2690,6 +2690,26 @@ void modernwm_render_hud_tooltip(struct modernwm_server *server,
       tip_w = 286;
       tip_h = 56;
       break;
+    case MODERNWM_HUD_ACT_MEDIA:
+      anchor_cx = (l.media_w > 0) ? (bar_off_x + l.media_x + l.media_w / 2) : (out_w - 160);
+      tip_w = 310;
+      tip_h = 56;
+      break;
+    case MODERNWM_HUD_ACT_XKB:
+      anchor_cx = (l.xkb_w > 0) ? (bar_off_x + l.xkb_x + l.xkb_w / 2) : (out_w - 120);
+      tip_w = 264;
+      tip_h = 56;
+      break;
+    case MODERNWM_HUD_ACT_NIGHT_LIGHT:
+      anchor_cx = (l.nl_w > 0) ? (bar_off_x + l.nl_x + l.nl_w / 2) : (out_w - 100);
+      tip_w = 278;
+      tip_h = 56;
+      break;
+    case MODERNWM_HUD_ACT_NOTIFICATIONS:
+      anchor_cx = (l.notif_w > 0) ? (bar_off_x + l.notif_x + l.notif_w / 2) : (out_w - 80);
+      tip_w = 304;
+      tip_h = 56;
+      break;
     default:
       wlr_scene_node_set_enabled(&server->tooltip_scene_buf->node, false);
       return;
@@ -3023,6 +3043,32 @@ void modernwm_render_hud_tooltip(struct modernwm_server *server,
     } else if (act == MODERNWM_HUD_ACT_TUI) {
       title = "MODERNWM CONFIG";
       sub = "CLICK OR ALT+T TO OPEN";
+    } else if (act == MODERNWM_HUD_ACT_MEDIA) {
+      if (server->metrics.media_title[0]) {
+        snprintf(dyn_title, sizeof(dyn_title), "MEDIA (%s)",
+                 server->metrics.media_playing ? "PLAYING" : "PAUSED");
+        title = dyn_title;
+      } else {
+        title = "MEDIA PLAYER (IDLE)";
+      }
+      sub = "CLICK: PLAY/PAUSE  SCROLL: SKIP";
+    } else if (act == MODERNWM_HUD_ACT_XKB) {
+      snprintf(dyn_title, sizeof(dyn_title), "KEYBOARD: %s",
+               server->xkb_active_layout_short[0] ? server->xkb_active_layout_short : "DEFAULT");
+      title = dyn_title;
+      sub = "CLICK OR SUPER+SPACE TO CYCLE";
+    } else if (act == MODERNWM_HUD_ACT_NIGHT_LIGHT) {
+      snprintf(dyn_title, sizeof(dyn_title), "NIGHT LIGHT: %s (%dK)",
+               server->night_light_active ? "ON" : "OFF",
+               server->night_light_temp_k);
+      title = dyn_title;
+      sub = "CLICK TO TOGGLE WARM FILTER";
+    } else if (act == MODERNWM_HUD_ACT_NOTIFICATIONS) {
+      snprintf(dyn_title, sizeof(dyn_title), "NOTIFICATIONS (%d)%s",
+               server->notify_history_count,
+               server->notify_dnd ? " [DND]" : "");
+      title = dyn_title;
+      sub = "L-CLICK: HISTORY  R-CLICK: DND";
     }
     draw_text(px, tip_w, tip_h, 10, 11, title, 1, c_accent, 1.0, false, false, true);
     draw_text(px, tip_w, tip_h, 10, 36, sub, 1, c_text, 0.96, false, false, true);

@@ -4426,7 +4426,7 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
       printf("Usage: mwm-config-cli [OPTIONS]\n"
              "  (default)                             Opens native Wayland ModernWM Configuration GUI\n"
-             "  --tab <name>                          Open directly on tab (wallpaper|decoration|tiling|colors|status_bar|keybinds|session|renderer|lock_idle)\n"
+             "  --tab <name>                          Open directly on tab (wallpaper|decoration|tiling|colors|status_bar|keybinds|input|session|renderer|lock_idle)\n"
              "  --wallpaper-picker                    Open directly on the built-in Wallpaper Picker tab\n"
 
              "  --set-wallpaper <path|none> [mode]    Set built-in wallpaper (modes: fill|fit|stretch|center|tile|solid)\n"

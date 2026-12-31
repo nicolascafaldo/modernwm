@@ -1867,18 +1867,21 @@ void update_desktop_scene(struct modernwm_server *server) {
     bool want_tip = show_hud && !server->sys_menu_open && !server->launcher_open &&
                     (server->hud_hover_action != MODERNWM_HUD_ACT_NONE ||
                      server->clock_popup_pinned);
-    if (server->tooltip_scene_buf->node.enabled != want_tip) {
-      wlr_scene_node_set_enabled(&server->tooltip_scene_buf->node, want_tip);
-    }
-    if (want_tip) {
-      if (server->tooltip_dirty ||
-          (now_ms - server->tooltip_last_render_ms) >= 950) {
-        server->tooltip_dirty = false;
-        server->tooltip_last_render_ms = now_ms;
-        int tip_x = 0, tip_y = 0;
-        modernwm_render_hud_tooltip(server, out_w, out_h, &tip_x, &tip_y);
+    if (!want_tip) {
+      if (server->tooltip_scene_buf->node.enabled) {
+        wlr_scene_node_set_enabled(&server->tooltip_scene_buf->node, false);
+      }
+    } else if (server->tooltip_dirty ||
+               !server->tooltip_scene_buf->node.enabled ||
+               (now_ms - server->tooltip_last_render_ms) >= 950) {
+      server->tooltip_dirty = false;
+      server->tooltip_last_render_ms = now_ms;
+      int tip_x = -1, tip_y = -1;
+      modernwm_render_hud_tooltip(server, out_w, out_h, &tip_x, &tip_y);
+      if (tip_x >= 0 && tip_y >= 0) {
         wlr_scene_node_set_position(&server->tooltip_scene_buf->node,
                                     out_x + tip_x, out_y + tip_y);
+        wlr_scene_node_set_enabled(&server->tooltip_scene_buf->node, true);
         wlr_scene_node_raise_to_top(&server->tooltip_scene_buf->node);
       }
     }
