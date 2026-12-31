@@ -201,19 +201,35 @@ clean_previous_install() {
   # tracking requires compositor cooperation (out of shell scope here), so we
   # approximate by checking /proc/<pid>/exe against known prefixes.
   if command -v pgrep >/dev/null 2>&1 && command -v readlink >/dev/null 2>&1; then
-    local proc_name pid exe kill_pids=""
+    local proc_name pid exe argv0 kill_pids="" target_uid=""
+    target_uid="$(id -u "${TARGET_USER:-}" 2>/dev/null || id -u)"
     for proc_name in mwm-config-cli mmenu mlock mnotify mclip mshot waykeyd modernwm-launcher; do
-      for pid in $(pgrep -x "$proc_name" 2>/dev/null || true); do
+      for pid in $(pgrep -u "$target_uid" -x "$proc_name" 2>/dev/null || pgrep -x "$proc_name" 2>/dev/null || true); do
         exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+        exe="${exe% (deleted)}"
+        argv0="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | head -n 1 || true)"
         case "$exe" in
-          /usr/bin/*|/usr/local/bin/*|"${PREFIX:-/nonexistent}"/bin/*|"$TARGET_HOME"/.local/bin/*)
+          /usr/bin/*|/usr/local/bin/*|"${PREFIX:-/nonexistent}"/bin/*|"$TARGET_HOME"/.local/bin/*|*/build/*)
             kill_pids="$kill_pids $pid" ;;
+          "")
+            # Hardened daemons like waykeyd set PR_SET_DUMPABLE=0 so /proc/<pid>/exe
+            # is unreadable without root; fall back to argv[0] / ModernWM-unique names.
+            case "$argv0" in
+              /usr/bin/*|/usr/local/bin/*|"${PREFIX:-/nonexistent}"/bin/*|"$TARGET_HOME"/.local/bin/*|*/build/*|waykeyd|mlock|mnotify|mmenu|mclip|mshot|mwm-config-cli|modernwm-launcher)
+                kill_pids="$kill_pids $pid" ;;
+              *)
+                warn "Not killing unrelated $proc_name (pid $pid, exe unknown): not a ModernWM-installed binary." ;;
+            esac ;;
           *)
             warn "Not killing unrelated $proc_name (pid $pid, exe ${exe:-unknown}): not a ModernWM-installed binary." ;;
         esac
       done
     done
-    [ -n "$kill_pids" ] && kill $kill_pids >/dev/null 2>&1 || true
+    if [ -n "$kill_pids" ]; then
+      kill $kill_pids >/dev/null 2>&1 || true
+      sleep 0.3
+      kill -9 $kill_pids >/dev/null 2>&1 || true
+    fi
   elif command -v pkill >/dev/null 2>&1; then
     warn "pgrep unavailable; skipping scoped process cleanup (would blindly pkill by name otherwise)."
   fi
