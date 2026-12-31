@@ -837,11 +837,18 @@ void mwm_cycle_xkb_layout(struct modernwm_server *server) {
     xkb_layout_index_t num = xkb_keymap_num_layouts(wlr_kb->keymap);
     if (num < 2) continue;
     xkb_layout_index_t next = (wlr_kb->modifiers.group + 1) % num;
-    wlr_keyboard_notify_modifiers(wlr_kb,
-                                  wlr_kb->modifiers.depressed,
-                                  wlr_kb->modifiers.latched,
-                                  wlr_kb->modifiers.locked,
-                                  next);
+    wlr_kb->modifiers.group = next;
+    if (wlr_kb->xkb_state) {
+      xkb_state_update_mask(wlr_kb->xkb_state,
+                            wlr_kb->modifiers.depressed,
+                            wlr_kb->modifiers.latched,
+                            wlr_kb->modifiers.locked,
+                            0, 0, next);
+    }
+    if (server->seat) {
+      wlr_seat_set_keyboard(server->seat, wlr_kb);
+      wlr_seat_keyboard_notify_modifiers(server->seat, &wlr_kb->modifiers);
+    }
     update_xkb_hud_state(server, wlr_kb);
     cycled = true;
   }

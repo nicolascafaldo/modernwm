@@ -9,6 +9,9 @@
 #endif
 
 #include "mwm_internal.h"
+#ifdef MODERNWM_HAS_DRM_BACKEND
+#include <xf86drmMode.h>
+#endif
 #ifdef MODERNWM_HAS_SYSTEMD
 #include <systemd/sd-bus.h>
 #endif
@@ -815,6 +818,7 @@ void server_output_power_set_mode(struct wl_listener *listener, void *data) {
 
 /* ---------------- Built-in Night Light (DRM Gamma LUT) ---------------- */
 
+#ifdef MODERNWM_HAS_DRM_BACKEND
 static bool output_has_icc_profile(const struct modernwm_server *server,
                                    const struct wlr_output *wlr_output) {
   if (!server) return false;
@@ -829,6 +833,7 @@ static bool output_has_icc_profile(const struct modernwm_server *server,
   }
   return false;
 }
+#endif
 
 void mwm_night_light_update(struct modernwm_server *server, bool force) {
   if (!server) return;
@@ -870,13 +875,32 @@ void mwm_night_light_update(struct modernwm_server *server, bool force) {
     return;
   }
 
+#ifdef MODERNWM_HAS_DRM_BACKEND
+  int drm_fd = server->backend ? wlr_backend_get_drm_fd(server->backend) : -1;
+  if (drm_fd < 0) return;
+
   struct modernwm_output *out;
   wl_list_for_each(out, &server->outputs, link) {
     if (!out->wlr_output || !out->wlr_output->enabled) continue;
+    if (!wlr_output_is_drm(out->wlr_output)) continue;
     if (output_has_icc_profile(server, out->wlr_output)) continue;
 
     size_t ramp_size = wlr_output_get_gamma_size(out->wlr_output);
     if (ramp_size == 0 || ramp_size > 65536) continue;
+
+    uint32_t conn_id = wlr_drm_connector_get_id(out->wlr_output);
+    drmModeConnector *conn = drmModeGetConnector(drm_fd, conn_id);
+    if (!conn) continue;
+    uint32_t crtc_id = 0;
+    if (conn->encoder_id != 0) {
+      drmModeEncoder *enc = drmModeGetEncoder(drm_fd, conn->encoder_id);
+      if (enc) {
+        crtc_id = enc->crtc_id;
+        drmModeFreeEncoder(enc);
+      }
+    }
+    drmModeFreeConnector(conn);
+    if (crtc_id == 0) continue;
 
     uint16_t *lut = calloc(ramp_size * 3, sizeof(uint16_t));
     if (!lut) continue;
@@ -885,17 +909,14 @@ void mwm_night_light_update(struct modernwm_server *server, bool force) {
     uint16_t *b = lut + ramp_size * 2;
 
     if (mwm_night_light_fill_gamma_lut(target_k, ramp_size, r, g, b)) {
-      struct wlr_output_state state;
-      wlr_output_state_init(&state);
-      wlr_output_state_set_gamma_lut(&state, ramp_size, r, g, b);
-      if (!wlr_output_commit_state(out->wlr_output, &state)) {
-        wlr_log(WLR_DEBUG, "Night Light gamma commit unsupported on output '%s'",
+      if (drmModeCrtcSetGamma(drm_fd, crtc_id, (uint32_t)ramp_size, r, g, b) != 0) {
+        wlr_log(WLR_DEBUG, "Night Light DRM gamma LUT unsupported on output '%s'",
                 out->wlr_output->name ? out->wlr_output->name : "output");
       }
-      wlr_output_state_finish(&state);
     }
     free(lut);
   }
+#endif
 }
 
 /* ---------------- System Power Actions (logind sd-bus) ---------------- */
