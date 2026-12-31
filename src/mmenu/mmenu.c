@@ -72,6 +72,10 @@ typedef enum {
   MMENU_ACT_CYCLE_LAYOUT,
   MMENU_ACT_RELOAD,
   MMENU_ACT_SWITCH_WS,
+  MMENU_ACT_LOCK,
+  MMENU_ACT_SUSPEND,
+  MMENU_ACT_REBOOT,
+  MMENU_ACT_SHUTDOWN,
   MMENU_ACT_EXIT,
 } MmenuActionKind;
 
@@ -112,6 +116,7 @@ typedef struct {
   int surf_w, surf_h;
   double ptr_x, ptr_y;
   int hover_idx;
+  MmenuActionKind confirm_action;
 
   bool bar_floating;
   bool bar_bottom;
@@ -803,6 +808,30 @@ static void execute_zone(MmenuApp *app, const MmenuZone *z) {
     mwm_ipc_send_request(cmd, NULL, 0);
     break;
   }
+  case MMENU_ACT_LOCK:
+    mwm_ipc_send_request("lock_session", NULL, 0);
+    break;
+  case MMENU_ACT_SUSPEND:
+    mwm_ipc_send_request("power suspend", NULL, 0);
+    break;
+  case MMENU_ACT_REBOOT:
+    if (app->confirm_action != MMENU_ACT_REBOOT) {
+      app->confirm_action = MMENU_ACT_REBOOT;
+      app->dirty = true;
+      keep_open = true;
+    } else {
+      mwm_ipc_send_request("power reboot", NULL, 0);
+    }
+    break;
+  case MMENU_ACT_SHUTDOWN:
+    if (app->confirm_action != MMENU_ACT_SHUTDOWN) {
+      app->confirm_action = MMENU_ACT_SHUTDOWN;
+      app->dirty = true;
+      keep_open = true;
+    } else {
+      mwm_ipc_send_request("power shutdown", NULL, 0);
+    }
+    break;
   case MMENU_ACT_EXIT:
     mwm_ipc_send_request("exit", NULL, 0);
     break;
@@ -1136,18 +1165,38 @@ static void render_mmenu(MmenuApp *app) {
     add_zone(app, rx, ay, rw, 24, right_acts[i].kind, i, right_acts[i].label);
   }
 
-  /* Footer */
+  /* Footer Power Bar */
   draw_styled_rect(cr, app, 2, footer_y, w - 4, h - footer_y - 2,
                    app->panel_bg, app->border_col, app->border_col, 0.0);
-  draw_label(cr, layout, "monospace 8", 12, footer_y + 12, app->muted, "MODERNWM WAYLAND SESSION");
 
-  int ez = app->zone_count;
-  bool hov_exit = (app->hover_idx == ez);
-  draw_styled_rect(cr, app, w - 134, footer_y + 7, 122, 24,
-                   hov_exit ? app->accent : app->void_bg, app->border_a, app->border_b, 1.0);
-  draw_label(cr, layout, "monospace bold 8", w - 122, footer_y + 13,
-             hov_exit ? app->void_bg : app->accent, "EXIT COMPOSITOR");
-  add_zone(app, w - 134, footer_y + 7, 122, 24, MMENU_ACT_EXIT, 0, "EXIT");
+  struct {
+    const char *label;
+    const char *confirm_label;
+    MmenuActionKind kind;
+    int bw;
+    bool accent_btn;
+  } power_btns[5] = {
+      {"LOCK", "LOCK", MMENU_ACT_LOCK, 64, false},
+      {"SUSPEND", "SUSPEND", MMENU_ACT_SUSPEND, 78, false},
+      {"REBOOT", "CONFIRM?", MMENU_ACT_REBOOT, 78, false},
+      {"SHUTDOWN", "CONFIRM?", MMENU_ACT_SHUTDOWN, 88, false},
+      {"EXIT", "EXIT", MMENU_ACT_EXIT, 64, true},
+  };
+  int px = 12;
+  for (int i = 0; i < 5; i++) {
+    int zid = app->zone_count;
+    bool hov = (app->hover_idx == zid);
+    bool confirming = (app->confirm_action == power_btns[i].kind);
+    const char *lbl = confirming ? power_btns[i].confirm_label : power_btns[i].label;
+    MmenuRgb bg = (hov || confirming) ? app->accent : app->void_bg;
+    MmenuRgb fg = (hov || confirming) ? app->void_bg
+                                      : (power_btns[i].accent_btn ? app->accent : app->text);
+    MmenuRgb bd = (power_btns[i].accent_btn || confirming) ? app->border_a : app->border_col;
+    draw_styled_rect(cr, app, px, footer_y + 7, power_btns[i].bw, 24, bg, bd, app->border_b, 1.0);
+    draw_label(cr, layout, "monospace bold 8", px + 8, footer_y + 13, fg, lbl);
+    add_zone(app, px, footer_y + 7, power_btns[i].bw, 24, power_btns[i].kind, i, lbl);
+    px += power_btns[i].bw + 6;
+  }
 
   cairo_surface_flush(cs);
   g_object_unref(layout);

@@ -9,6 +9,9 @@
 #endif
 
 #include "mwm_internal.h"
+#ifdef MODERNWM_HAS_SYSTEMD
+#include <systemd/sd-bus.h>
+#endif
 
 /* ---------------- Output Handling ---------------- */
 
@@ -198,6 +201,10 @@ void output_frame(struct wl_listener *listener, void *data) {
               output->wlr_output->name ? output->wlr_output->name : "output");
       wlr_gamma_control_v1_send_failed_and_destroy(gamma);
       gamma = NULL;
+    }
+    output->server->external_gamma_active = (gamma != NULL);
+    if (!gamma && output->server->night_light_enabled) {
+      mwm_night_light_update(output->server, true);
     }
   }
 #endif
@@ -748,4 +755,232 @@ void server_new_session_lock(struct wl_listener *listener, void *data) {
   wlr_session_lock_v1_send_locked(lock);
   wake_compositor_loop(server);
 }
+
+/* ---------------- DPMS / Output Power Management ---------------- */
+
+void mwm_set_all_outputs_dpms(struct modernwm_server *server, bool power_on) {
+  if (!server) return;
+  server->idle_dpms_off = !power_on;
+  struct modernwm_output *out;
+  wl_list_for_each(out, &server->outputs, link) {
+    if (!out->wlr_output) continue;
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+    wlr_output_state_set_enabled(&state, power_on);
+    if (!wlr_output_commit_state(out->wlr_output, &state)) {
+      wlr_log(WLR_ERROR, "Failed to set DPMS=%s on output '%s'",
+              power_on ? "on" : "off",
+              out->wlr_output->name ? out->wlr_output->name : "output");
+    }
+    wlr_output_state_finish(&state);
+  }
+  if (power_on) {
+    mwm_night_light_update(server, true);
+    schedule_all_outputs_frame(server);
+  }
+}
+
+#ifdef MODERNWM_HAS_OUTPUT_POWER
+void server_output_power_set_mode(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server =
+      wl_container_of(listener, server, output_power_set_mode);
+  struct wlr_output_power_v1_set_mode_event *event = data;
+  if (!server || !event || !event->output) return;
+
+  bool enable = (event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  wlr_output_state_set_enabled(&state, enable);
+  if (!wlr_output_commit_state(event->output, &state)) {
+    wlr_log(WLR_ERROR, "wlr-output-power-management-v1 failed to set mode=%d on '%s'",
+            (int)event->mode, event->output->name ? event->output->name : "output");
+  }
+  wlr_output_state_finish(&state);
+
+  bool any_enabled = false;
+  struct modernwm_output *out;
+  wl_list_for_each(out, &server->outputs, link) {
+    if (out->wlr_output && out->wlr_output->enabled) {
+      any_enabled = true;
+      break;
+    }
+  }
+  server->idle_dpms_off = !any_enabled;
+  if (enable) {
+    mwm_night_light_update(server, true);
+    wlr_output_schedule_frame(event->output);
+  }
+}
+#endif
+
+/* ---------------- Built-in Night Light (DRM Gamma LUT) ---------------- */
+
+static bool output_has_icc_profile(const struct modernwm_server *server,
+                                   const struct wlr_output *wlr_output) {
+  if (!server) return false;
+  if (server->icc_profile_path[0]) return true;
+  if (wlr_output && wlr_output->name) {
+    for (int i = 0; i < server->output_config_count; i++) {
+      if (strcmp(server->output_configs[i].name, wlr_output->name) == 0 &&
+          server->output_configs[i].icc_profile[0]) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void mwm_night_light_update(struct modernwm_server *server, bool force) {
+  if (!server) return;
+
+  bool should_be_active = false;
+  if (server->night_light_enabled) {
+    if (server->night_light_mode == MWM_NIGHT_LIGHT_MODE_MANUAL) {
+      should_be_active = true;
+    } else {
+      time_t now = time(NULL);
+      struct tm lt = {0};
+      if (localtime_r(&now, &lt)) {
+        int now_min = lt.tm_hour * 60 + lt.tm_min;
+        should_be_active = mwm_night_light_is_scheduled_active(
+            now_min, server->night_light_start_min, server->night_light_end_min);
+      }
+    }
+  }
+
+  int target_k = should_be_active
+                     ? mwm_night_light_clamp_kelvin(server->night_light_temp_k)
+                     : MWM_NIGHT_LIGHT_MAX_K;
+
+  if (!force && should_be_active == server->night_light_active &&
+      target_k == server->night_light_applied_k) {
+    return;
+  }
+
+  bool state_changed = (should_be_active != server->night_light_active);
+  server->night_light_active = should_be_active;
+  server->night_light_applied_k = target_k;
+  if (state_changed || force) {
+    server->hud_dirty = true;
+    server->hud_last_render_sec = 0;
+  }
+
+  /* Yield gracefully if an external wlr-gamma-control-v1 client (e.g. gammastep) owns gamma. */
+  if (server->external_gamma_active) {
+    return;
+  }
+
+  struct modernwm_output *out;
+  wl_list_for_each(out, &server->outputs, link) {
+    if (!out->wlr_output || !out->wlr_output->enabled) continue;
+    if (output_has_icc_profile(server, out->wlr_output)) continue;
+
+    size_t ramp_size = wlr_output_get_gamma_size(out->wlr_output);
+    if (ramp_size == 0 || ramp_size > 65536) continue;
+
+    uint16_t *lut = calloc(ramp_size * 3, sizeof(uint16_t));
+    if (!lut) continue;
+    uint16_t *r = lut;
+    uint16_t *g = lut + ramp_size;
+    uint16_t *b = lut + ramp_size * 2;
+
+    if (mwm_night_light_fill_gamma_lut(target_k, ramp_size, r, g, b)) {
+      struct wlr_output_state state;
+      wlr_output_state_init(&state);
+      wlr_output_state_set_gamma_lut(&state, ramp_size, r, g, b);
+      if (!wlr_output_commit_state(out->wlr_output, &state)) {
+        wlr_log(WLR_DEBUG, "Night Light gamma commit unsupported on output '%s'",
+                out->wlr_output->name ? out->wlr_output->name : "output");
+      }
+      wlr_output_state_finish(&state);
+    }
+    free(lut);
+  }
+}
+
+/* ---------------- System Power Actions (logind sd-bus) ---------------- */
+
+bool mwm_system_power_action(struct modernwm_server *server, const char *action) {
+  (void)server;
+  if (!action || !action[0]) return false;
+
+  const char *method = NULL;
+  const char *ctl_arg = NULL;
+  if (strcasecmp(action, "suspend") == 0) {
+    method = "Suspend";
+    ctl_arg = "suspend";
+  } else if (strcasecmp(action, "hibernate") == 0) {
+    method = "Hibernate";
+    ctl_arg = "hibernate";
+  } else if (strcasecmp(action, "reboot") == 0) {
+    method = "Reboot";
+    ctl_arg = "reboot";
+  } else if (strcasecmp(action, "shutdown") == 0 || strcasecmp(action, "poweroff") == 0) {
+    method = "PowerOff";
+    ctl_arg = "poweroff";
+  } else {
+    return false;
+  }
+
+#ifdef MODERNWM_HAS_SYSTEMD
+  sd_bus *bus = NULL;
+  if (sd_bus_open_system(&bus) >= 0 && bus) {
+    sd_bus_error err = SD_BUS_ERROR_NULL;
+    int r = sd_bus_call_method(bus,
+                               "org.freedesktop.login1",
+                               "/org/freedesktop/login1",
+                               "org.freedesktop.login1.Manager",
+                               method,
+                               &err, NULL, "b", 1);
+    sd_bus_error_free(&err);
+    sd_bus_unref(bus);
+    if (r >= 0) {
+      wlr_log(WLR_INFO, "Dispatched logind Manager.%s", method);
+      return true;
+    }
+  }
+#else
+  (void)method;
+#endif
+
+  /* Fallback to systemctl if sd-bus system connection is unavailable */
+  char bin_path[640];
+  if (resolve_sibling_or_path_bin("systemctl", bin_path, sizeof(bin_path))) {
+    char arg_buf[32];
+    snprintf(arg_buf, sizeof(arg_buf), "%s", ctl_arg);
+    char *argv[] = {bin_path, arg_buf, NULL};
+    spawn_exec_argv(bin_path, argv);
+    return true;
+  }
+  return false;
+}
+
+/* ---------------- mnotify History Drawer & DND Helpers ---------------- */
+
+void mwm_toggle_notify_history(void) {
+  char bin_path[640];
+  if (resolve_sibling_or_path_bin("mnotify", bin_path, sizeof(bin_path))) {
+    char flag[] = "--history";
+    char *argv[] = {bin_path, flag, NULL};
+    spawn_exec_argv(bin_path, argv);
+  }
+}
+
+void mwm_toggle_notify_dnd(struct modernwm_server *server) {
+  char bin_path[640];
+  if (resolve_sibling_or_path_bin("mnotify", bin_path, sizeof(bin_path))) {
+    char flag[] = "--dnd";
+    char mode[] = "toggle";
+    char *argv[] = {bin_path, flag, mode, NULL};
+    spawn_exec_argv(bin_path, argv);
+  }
+  if (server) {
+    server->notify_dnd = !server->notify_dnd;
+    server->last_notify_poll_ms = 0;
+    server->hud_dirty = true;
+    server->hud_last_render_sec = 0;
+    wake_compositor_loop(server);
+  }
+}
+
 

@@ -4,6 +4,8 @@
 #include "modernwm-common.h"
 #include "mwm_error.h"
 #include "mwm_ipc_proto.h"
+#include "mwm_night_light.h"
+#include "mwm_notify_history.h"
 #include "mwm_sandbox_policy.h"
 
 #include <stddef.h>
@@ -443,6 +445,19 @@ struct modernwm_switch {
   struct wl_listener destroy;
 };
 
+struct modernwm_pointer {
+  struct wl_list link;
+  struct modernwm_server *server;
+  struct wlr_input_device *device;
+
+  struct wl_listener destroy;
+};
+
+struct wlr_pointer_gestures_v1;
+struct wlr_pointer_constraints_v1;
+struct wlr_pointer_constraint_v1;
+struct wlr_output_power_manager_v1;
+
 struct modernwm_server {
   struct wl_display *wl_display;
   struct wl_event_loop *event_loop;
@@ -463,17 +478,34 @@ struct modernwm_server {
   struct wl_listener new_idle_inhibitor;
   int idle_inhibitor_count;
   int idle_lock_timeout_sec; /* 0 = disabled; default 600s */
+  int idle_dim_timeout_sec;  /* 0 = disabled */
+  int idle_dpms_timeout_sec; /* 0 = disabled */
+  int idle_suspend_timeout_sec; /* 0 = disabled */
+  bool idle_lock_before_suspend;
   bool idle_respect_inhibitors;
   bool idle_lock_on_lid_close;
   char lock_command[128];
   long long last_activity_ms;
   bool idle_lock_triggered;
+  bool idle_dim_triggered;
+  int idle_saved_brightness_pct;
+  bool idle_dpms_off;
+  bool idle_suspend_triggered;
+  struct wlr_output_power_manager_v1 *output_power_mgr;
+  struct wl_listener output_power_set_mode;
   struct wlr_xdg_wm_dialog_v1 *xdg_dialog_mgr;
   struct wl_listener new_xdg_dialog;
   struct wlr_relative_pointer_manager_v1 *relative_pointer_mgr;
+  struct wlr_pointer_gestures_v1 *pointer_gestures;
+  struct wlr_pointer_constraints_v1 *pointer_constraints;
+  struct wl_listener new_pointer_constraint;
+  struct wlr_pointer_constraint_v1 *active_pointer_constraint;
+  struct wl_listener active_constraint_destroy;
+  bool active_constraint_listener_attached;
   struct wlr_xdg_foreign_registry *xdg_foreign_registry;
   struct wlr_gamma_control_manager_v1 *gamma_control_mgr;
   struct wl_listener set_gamma;
+  bool external_gamma_active;
   struct wlr_virtual_pointer_manager_v1 *virtual_pointer_mgr;
   struct wl_listener new_virtual_pointer;
   struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard_mgr;
@@ -649,6 +681,18 @@ struct modernwm_server {
   struct wl_listener cursor_button;
   struct wl_listener cursor_axis;
   struct wl_listener cursor_frame;
+  struct wl_listener cursor_swipe_begin;
+  struct wl_listener cursor_swipe_update;
+  struct wl_listener cursor_swipe_end;
+  struct wl_listener cursor_pinch_begin;
+  struct wl_listener cursor_pinch_update;
+  struct wl_listener cursor_pinch_end;
+  struct wl_listener cursor_hold_begin;
+  struct wl_listener cursor_hold_end;
+  bool gesture_swipe_active;
+  uint32_t gesture_swipe_fingers;
+  double gesture_swipe_dx;
+  double gesture_swipe_dy;
 
   struct wlr_seat *seat;
   struct wl_listener new_input;
@@ -659,6 +703,41 @@ struct modernwm_server {
   struct wl_listener start_drag;
   struct wl_list keyboards;
   struct wl_list switches;
+  struct wl_list pointers;
+
+  /* Input configuration ([input]) & active XKB layout indicator */
+  char input_xkb_layout[128];
+  char input_xkb_variant[128];
+  char input_xkb_options[128];
+  int input_repeat_rate;
+  int input_repeat_delay;
+  bool input_tap_to_click;
+  bool input_natural_scroll;
+  char input_accel_profile[16];
+  double input_accel_speed;
+  bool input_disable_while_typing;
+  bool input_middle_emulation;
+  bool input_left_handed;
+  bool input_touchpad_gestures;
+  int xkb_layout_count;
+  int xkb_active_layout_idx;
+  char xkb_active_layout_short[16];
+
+  /* Built-in Night Light ([night_light]) */
+  bool night_light_enabled;
+  MwmNightLightMode night_light_mode;
+  int night_light_temp_k;
+  int night_light_start_min;
+  int night_light_end_min;
+  bool night_light_active;
+  int night_light_applied_k;
+  long long last_night_light_check_ms;
+
+  /* Notification Center / DND cached HUD state (from mnotify) */
+  bool notify_dnd;
+  int notify_history_count;
+  int notify_unread_count;
+  long long last_notify_poll_ms;
 
   struct wl_listener new_output;
   struct wl_list outputs;
@@ -695,6 +774,9 @@ struct modernwm_server {
   bool status_bar_show_bluetooth;
   bool status_bar_show_volume;
   bool status_bar_show_media;
+  bool status_bar_show_notifications;
+  bool status_bar_show_night_light;
+  bool status_bar_show_xkb;
 
   /* Window Decorations & Per-App Rules ([decoration]) */
   int deco_rounding;
@@ -747,6 +829,8 @@ struct modernwm_server {
   struct modernwm_keybind_spec kb_fullscreen;
   struct modernwm_keybind_spec kb_lock_screen;
   struct modernwm_keybind_spec kb_toggle_sandbox;
+  struct modernwm_keybind_spec kb_switch_layout;
+  struct modernwm_keybind_spec kb_notify_history;
   struct modernwm_keybind_spec kb_reload;
   struct modernwm_keybind_spec kb_exit;
   char polkit_agent_cmd[256];

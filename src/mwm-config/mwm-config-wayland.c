@@ -1511,6 +1511,10 @@ static int build_gui_layout(ModernwmConfigState *s, int tab_idx, int pane_w,
     gw_toggle(arr, &cnt, col2_x1, y, col2_w2, "Battery & Power", &s->show_battery, pal->panel_bg, true);
     y += 36 + gap;
     gw_toggle(arr, &cnt, pad, y, col2_w, "Media Player", &s->show_media, pal->panel_bg, true);
+    gw_toggle(arr, &cnt, col2_x1, y, col2_w2, "Notifications / DND", &s->show_notifications, pal->panel_bg, true);
+    y += 36 + gap;
+    gw_toggle(arr, &cnt, pad, y, col2_w, "Night Light Pill", &s->show_night_light, pal->panel_bg, true);
+    gw_toggle(arr, &cnt, col2_x1, y, col2_w2, "Keyboard Layout (XKB)", &s->show_xkb, pal->panel_bg, true);
     y += 36 + 12;
 
     GuiWidget *mlbl = gw_add(arr, &cnt, GW_LABEL, false, pad, y, cw, 16);
@@ -1682,10 +1686,65 @@ static int build_gui_layout(ModernwmConfigState *s, int tab_idx, int pane_w,
 
     gw_input(arr, &cnt, pad, y, col2_w, "cursor_theme", "Adwaita", s->cursor_theme, sizeof(s->cursor_theme), pal->panel_bg);
     gw_slider_i(arr, &cnt, col2_x1, y, col2_w2, "cursor_size (px)", &s->cursor_size, 4, 12, 64, pal->panel_bg);
-    y += 54 + 10;
+    y += 54 + 14;
+
+    GuiWidget *nllbl = gw_add(arr, &cnt, GW_LABEL, false, pad, y, cw, 16);
+    if (nllbl) mwm_cfg_safe_copy(nllbl->sublabel, sizeof(nllbl->sublabel), "Built-in Night Light ([night_light] DRM Gamma Filter)");
+    y += 22;
+
+    gw_toggle(arr, &cnt, pad, y, col2_w, "Enable Night Light", &s->night_light_enabled, pal->panel_bg, true);
+    gw_seg_str(arr, &cnt, col2_x1, y, (col2_w2 - gap) / 2, "Schedule", s->night_light_mode, sizeof(s->night_light_mode), "schedule", pal->panel_bg);
+    gw_seg_str(arr, &cnt, col2_x1 + (col2_w2 - gap) / 2 + gap, y, col2_w2 - (col2_w2 - gap) / 2 - gap, "Manual", s->night_light_mode, sizeof(s->night_light_mode), "manual", pal->panel_bg);
+    y += 36 + gap;
+
+    gw_slider_i(arr, &cnt, pad, y, cw, "Color Temperature (K)", &s->night_light_temperature, 100, 1500, 6500, pal->panel_bg);
+    y += 54 + gap;
+
+    gw_input(arr, &cnt, pad, y, col2_w, "Start Time (HH:MM)", "21:00", s->night_light_start_time, sizeof(s->night_light_start_time), pal->panel_bg);
+    gw_input(arr, &cnt, col2_x1, y, col2_w2, "End Time (HH:MM)", "07:00", s->night_light_end_time, sizeof(s->night_light_end_time), pal->panel_bg);
+    y += 34 + 10;
+  } else if (strcmp(tab, "input") == 0) {
+    gw_title(arr, &cnt, &y, pad, cw, "Keyboard, Mouse & Touchpad",
+             "Configure XKB layouts, repeat rate, libinput pointer acceleration, tap-to-click, and 3-finger touchpad gestures ([input]).");
+
+    GuiWidget *klbl = gw_add(arr, &cnt, GW_LABEL, false, pad, y, cw, 16);
+    if (klbl) mwm_cfg_safe_copy(klbl->sublabel, sizeof(klbl->sublabel), "Keyboard Layout (XKB) & Repeat");
+    y += 22;
+
+    gw_input(arr, &cnt, pad, y, col2_w, "XKB Layout (e.g. us,es)", "us", s->input_xkb_layout, sizeof(s->input_xkb_layout), pal->panel_bg);
+    gw_input(arr, &cnt, col2_x1, y, col2_w2, "XKB Variant", "", s->input_xkb_variant, sizeof(s->input_xkb_variant), pal->panel_bg);
+    y += 34 + gap;
+    gw_input(arr, &cnt, pad, y, col2_w, "XKB Options (e.g. caps:escape)", "", s->input_xkb_options, sizeof(s->input_xkb_options), pal->panel_bg);
+    gw_input(arr, &cnt, col2_x1, y, col2_w2, "Switch Layout Shortcut", "Super+Space", s->kb_switch_layout, sizeof(s->kb_switch_layout), pal->panel_bg);
+    y += 34 + gap;
+
+    gw_slider_i(arr, &cnt, pad, y, col2_w, "Repeat Rate (keys/sec)", &s->input_repeat_rate, 1, 1, 100, pal->panel_bg);
+    gw_slider_i(arr, &cnt, col2_x1, y, col2_w2, "Repeat Delay (ms)", &s->input_repeat_delay, 25, 100, 1000, pal->panel_bg);
+    y += 54 + 14;
+
+    GuiWidget *plbl = gw_add(arr, &cnt, GW_LABEL, false, pad, y, cw, 16);
+    if (plbl) mwm_cfg_safe_copy(plbl->sublabel, sizeof(plbl->sublabel), "Pointer & Touchpad (libinput)");
+    y += 22;
+
+    gw_seg_str(arr, &cnt, pad, y, col2_w, "Adaptive Accel", s->input_accel_profile, sizeof(s->input_accel_profile), "adaptive", pal->panel_bg);
+    gw_seg_str(arr, &cnt, col2_x1, y, col2_w2, "Flat Accel (Gaming)", s->input_accel_profile, sizeof(s->input_accel_profile), "flat", pal->panel_bg);
+    y += 30 + gap;
+
+    gw_slider_d(arr, &cnt, pad, y, cw, "Pointer Acceleration Speed", &s->input_accel_speed, 0.05, -1.0, 1.0, pal->panel_bg);
+    y += 54 + gap;
+
+    gw_toggle(arr, &cnt, pad, y, col2_w, "Tap-to-Click", &s->input_tap_to_click, pal->panel_bg, true);
+    gw_toggle(arr, &cnt, col2_x1, y, col2_w2, "Natural Scrolling", &s->input_natural_scroll, pal->panel_bg, false);
+    y += 36 + gap;
+    gw_toggle(arr, &cnt, pad, y, col2_w, "Disable While Typing", &s->input_disable_while_typing, pal->panel_bg, true);
+    gw_toggle(arr, &cnt, col2_x1, y, col2_w2, "3-Finger Touchpad Gestures", &s->input_touchpad_gestures, pal->panel_bg, true);
+    y += 36 + gap;
+    gw_toggle(arr, &cnt, pad, y, col2_w, "Middle-Click Emulation", &s->input_middle_emulation, pal->panel_bg, false);
+    gw_toggle(arr, &cnt, col2_x1, y, col2_w2, "Left-Handed Mouse", &s->input_left_handed, pal->panel_bg, false);
+    y += 36 + 10;
   } else if (strcmp(tab, "lock_idle") == 0) {
-    gw_title(arr, &cnt, &y, pad, cw, "Lock Screen & Idle",
-             "Configure auto-lock timeout, Wayland idle inhibitors, lid-close locking, and native mlock appearance.");
+    gw_title(arr, &cnt, &y, pad, cw, "Lock Screen, Power & Idle",
+             "Configure multi-stage idle (dim -> lock -> DPMS -> suspend), Wayland idle inhibitors, lid-close locking, and mlock.");
 
     GuiWidget *lprev = gw_add(arr, &cnt, GW_LOCK_PREVIEW, false, pad, y, cw, 192);
     if (lprev) lprev->card_bg = pal->void_bg;
@@ -1705,12 +1764,22 @@ static int build_gui_layout(ModernwmConfigState *s, int tab_idx, int pane_w,
     }
     y += 30 + gap;
 
-    gw_slider_i(arr, &cnt, pad, y, cw, "Auto-Lock Idle Timeout", &s->idle_lock_timeout, 30, 0, 3600, pal->panel_bg);
+    gw_slider_i(arr, &cnt, pad, y, col2_w, "Dim Backlight Timeout", &s->idle_dim_timeout, 30, 0, 3600, pal->panel_bg);
+    if (cnt > 0) arr[cnt - 1].format_duration = true;
+    gw_slider_i(arr, &cnt, col2_x1, y, col2_w2, "Auto-Lock Timeout", &s->idle_lock_timeout, 30, 0, 3600, pal->panel_bg);
+    if (cnt > 0) arr[cnt - 1].format_duration = true;
+    y += 54 + gap;
+
+    gw_slider_i(arr, &cnt, pad, y, col2_w, "DPMS Screen-Off Timeout", &s->idle_dpms_timeout, 30, 0, 3600, pal->panel_bg);
+    if (cnt > 0) arr[cnt - 1].format_duration = true;
+    gw_slider_i(arr, &cnt, col2_x1, y, col2_w2, "Auto-Suspend Timeout", &s->idle_suspend_timeout, 60, 0, 7200, pal->panel_bg);
     if (cnt > 0) arr[cnt - 1].format_duration = true;
     y += 54 + gap;
 
     gw_toggle(arr, &cnt, pad, y, col2_w, "Respect Idle Inhibitors (Media / Video)", &s->idle_respect_inhibitors, pal->panel_bg, true);
     gw_toggle(arr, &cnt, col2_x1, y, col2_w2, "Lock on Laptop Lid Close", &s->idle_lock_on_lid_close, pal->panel_bg, true);
+    y += 36 + gap;
+    gw_toggle(arr, &cnt, pad, y, cw, "Lock Session Before Suspend", &s->idle_lock_before_suspend, pal->panel_bg, true);
     y += 36 + 12;
 
     GuiWidget *clbl = gw_add(arr, &cnt, GW_LABEL, false, pad, y, cw, 16);

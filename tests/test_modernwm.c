@@ -10,6 +10,8 @@
 #include "mwm_keybind.h"
 #include "mwm_layout.h"
 #include "mwm_mpris.h"
+#include "mwm_night_light.h"
+#include "mwm_notify_history.h"
 #include "mwm_sandbox_policy.h"
 #include "waykey_common.h"
 #include "waykey_policy.h"
@@ -4220,6 +4222,105 @@ static void test_boost_75_round2(const char *tmp_root) {
   waykey_policy_free(eng);
 }
 
+static void test_night_light_and_notify_history(const char *tmp_root) {
+  /* Night Light: clamping & Kelvin-to-RGB */
+  CHECK(mwm_night_light_clamp_kelvin(500) == MWM_NIGHT_LIGHT_MIN_K);
+  CHECK(mwm_night_light_clamp_kelvin(9000) == MWM_NIGHT_LIGHT_MAX_K);
+  CHECK(mwm_night_light_clamp_kelvin(4000) == 4000);
+
+  double r = 0.0, g = 0.0, b = 0.0;
+  mwm_night_light_kelvin_to_rgb(6500, &r, &g, &b);
+  CHECK(fabs(r - 1.0) < 1e-6 && fabs(g - 1.0) < 1e-6 && fabs(b - 1.0) < 1e-6);
+
+  mwm_night_light_kelvin_to_rgb(4000, &r, &g, &b);
+  CHECK(fabs(r - 1.0) < 1e-6);
+  CHECK(g > 0.6 && g < 1.0);
+  CHECK(b > 0.2 && b < g);
+
+  mwm_night_light_kelvin_to_rgb(1800, &r, &g, &b);
+  CHECK(fabs(r - 1.0) < 1e-6);
+  CHECK(b == 0.0);
+
+  /* Night Light: gamma LUT generation */
+  uint16_t lr[256], lg[256], lb[256];
+  CHECK(!mwm_night_light_fill_gamma_lut(4000, 0, lr, lg, lb));
+  CHECK(!mwm_night_light_fill_gamma_lut(4000, 256, NULL, lg, lb));
+  CHECK(mwm_night_light_fill_gamma_lut(6500, 256, lr, lg, lb));
+  CHECK(lr[0] == 0 && lg[0] == 0 && lb[0] == 0);
+  CHECK(lr[255] == 65535 && lg[255] == 65535 && lb[255] == 65535);
+  CHECK(mwm_night_light_fill_gamma_lut(3500, 256, lr, lg, lb));
+  CHECK(lr[255] == 65535 && lg[255] < lr[255] && lb[255] < lg[255]);
+  CHECK(lr[128] > lr[64] && lg[128] > lg[64] && lb[128] > lb[64]);
+  CHECK(mwm_night_light_fill_gamma_lut(4000, 1, lr, lg, lb));
+  CHECK(lr[0] == 65535);
+
+  /* Night Light: HH:MM parsing, formatting & schedule windows */
+  int mins = -1;
+  CHECK(mwm_night_light_parse_hhmm("21:00", &mins) && mins == 21 * 60);
+  CHECK(mwm_night_light_parse_hhmm("07:30", &mins) && mins == 7 * 60 + 30);
+  CHECK(mwm_night_light_parse_hhmm("0:05", &mins) && mins == 5);
+  CHECK(!mwm_night_light_parse_hhmm("24:00", &mins));
+  CHECK(!mwm_night_light_parse_hhmm("12:60", &mins));
+  CHECK(!mwm_night_light_parse_hhmm("bad", &mins));
+  char hhmm[16];
+  mwm_night_light_format_hhmm(21 * 60 + 5, hhmm, sizeof(hhmm));
+  CHECK(strcmp(hhmm, "21:05") == 0);
+
+  /* Overnight schedule 21:00 -> 07:00 */
+  CHECK(mwm_night_light_is_scheduled_active(22 * 60, 21 * 60, 7 * 60));
+  CHECK(mwm_night_light_is_scheduled_active(2 * 60, 21 * 60, 7 * 60));
+  CHECK(!mwm_night_light_is_scheduled_active(12 * 60, 21 * 60, 7 * 60));
+  CHECK(!mwm_night_light_is_scheduled_active(7 * 60, 21 * 60, 7 * 60));
+  /* Daytime schedule 08:00 -> 17:00 */
+  CHECK(mwm_night_light_is_scheduled_active(10 * 60, 8 * 60, 17 * 60));
+  CHECK(!mwm_night_light_is_scheduled_active(18 * 60, 8 * 60, 17 * 60));
+  CHECK(!mwm_night_light_is_scheduled_active(10 * 60, 8 * 60, 8 * 60));
+  CHECK(mwm_night_light_parse_mode("manual") == MWM_NIGHT_LIGHT_MODE_MANUAL);
+  CHECK(mwm_night_light_parse_mode("schedule") == MWM_NIGHT_LIGHT_MODE_SCHEDULE);
+  CHECK(strcmp(mwm_night_light_mode_str(MWM_NIGHT_LIGHT_MODE_MANUAL), "manual") == 0);
+
+  /* Notification History & Do Not Disturb */
+  MwmNotifyHistory h;
+  mwm_notify_history_init(&h);
+  CHECK(h.count == 0 && !h.dnd && h.unread_count == 0);
+
+  for (uint32_t i = 1; i <= 55; i++) {
+    char sum[32];
+    snprintf(sum, sizeof(sum), "Alert %u", i);
+    mwm_notify_history_push(&h, i, "App", sum, "Body", 1, 1000 + (int64_t)i);
+  }
+  CHECK(h.count == MWM_NOTIFY_HISTORY_CAP);
+  CHECK(h.entries[0].id == 55);
+  CHECK(h.entries[MWM_NOTIFY_HISTORY_CAP - 1].id == 6);
+  CHECK(h.unread_count == MWM_NOTIFY_HISTORY_CAP);
+
+  /* Replacing an existing ID moves it to front without changing count */
+  mwm_notify_history_push(&h, 20, "App", "Updated 20", "New", 2, 2000);
+  CHECK(h.count == MWM_NOTIFY_HISTORY_CAP);
+  CHECK(h.entries[0].id == 20 && strcmp(h.entries[0].summary, "Updated 20") == 0);
+
+  CHECK(mwm_notify_history_remove_id(&h, 20));
+  CHECK(h.count == MWM_NOTIFY_HISTORY_CAP - 1);
+  CHECK(!mwm_notify_history_remove_id(&h, 9999));
+
+  CHECK(mwm_notify_history_toggle_dnd(&h) == true);
+  CHECK(h.dnd == true);
+  mwm_notify_history_mark_read(&h);
+  CHECK(h.unread_count == 0);
+
+  /* Atomic state file round-trip */
+  char st_path[512];
+  snprintf(st_path, sizeof(st_path), "%s/notify-state", tmp_root);
+  CHECK(mwm_notify_state_write(&h, st_path));
+  bool r_dnd = false;
+  int r_cnt = -1, r_unread = -1;
+  CHECK(mwm_notify_state_read(&r_dnd, &r_cnt, &r_unread, st_path));
+  CHECK(r_dnd == true && r_cnt == h.count && r_unread == 0);
+
+  mwm_notify_history_clear(&h);
+  CHECK(h.count == 0 && h.unread_count == 0);
+}
+
 int main(void) {
   const char *mock_sock = getenv("MWM_MOCK_WAYKEYD_SOCK");
   if (mock_sock && mock_sock[0]) {
@@ -4273,6 +4374,7 @@ int main(void) {
   test_boost_all_75(tmp_root);
   test_boost_75_final(tmp_root);
   test_boost_75_round2(tmp_root);
+  test_night_light_and_notify_history(tmp_root);
 
   cleanup_tmp_root(tmp_root);
 

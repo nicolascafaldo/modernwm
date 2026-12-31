@@ -1163,6 +1163,9 @@ void focus_window(struct modernwm_server *server, struct modernwm_window *window
   if (!window) {
     arrange_tiled_windows(server);
     mwm_clipboard_sync_for_focus(server, NULL);
+#ifdef MODERNWM_HAS_POINTER_CONSTRAINTS
+    mwm_update_pointer_constraint_for_focus(server, NULL);
+#endif
     if (!server->session_locked) {
       wlr_seat_keyboard_notify_clear_focus(server->seat);
     }
@@ -1188,6 +1191,13 @@ void focus_window(struct modernwm_server *server, struct modernwm_window *window
       wlr_seat_keyboard_notify_enter(server->seat, surf,
                                      kb->keycodes, kb->num_keycodes, &kb->modifiers);
     }
+#ifdef MODERNWM_HAS_POINTER_CONSTRAINTS
+    mwm_update_pointer_constraint_for_focus(server, surf);
+#endif
+  } else {
+#ifdef MODERNWM_HAS_POINTER_CONSTRAINTS
+    mwm_update_pointer_constraint_for_focus(server, NULL);
+#endif
   }
   if (!server->layout_tx_active) {
     wake_compositor_loop(server);
@@ -1882,6 +1892,9 @@ void lock_session_now(struct modernwm_server *server) {
     return;
   }
   close_overlays(server);
+#ifdef MODERNWM_HAS_POINTER_CONSTRAINTS
+  mwm_update_pointer_constraint_for_focus(server, NULL);
+#endif
   server->last_lock_spawn_ms = now_ms;
   server->idle_lock_triggered = true;
 
@@ -1930,13 +1943,66 @@ int anim_timer_cb(void *data) {
     server->last_polkit_poll_ms = now_ms;
     poll_polkit_agent(server);
   }
-  if (server->idle_lock_timeout_sec > 0 && !server->session_locked &&
-      !server->idle_lock_triggered &&
-      (!server->idle_respect_inhibitors || server->idle_inhibitor_count == 0) &&
-      server->last_activity_ms > 0 &&
-      (now_ms - server->last_activity_ms) >= (long long)server->idle_lock_timeout_sec * 1000LL) {
-    lock_session_now(server);
+
+  /* Multi-stage idle lifecycle: dim -> lock -> DPMS -> suspend */
+  bool idle_allowed = (!server->idle_respect_inhibitors || server->idle_inhibitor_count == 0) &&
+                      server->last_activity_ms > 0;
+  if (idle_allowed) {
+    long long idle_ms = now_ms - server->last_activity_ms;
+    if (server->idle_dim_timeout_sec > 0 && !server->idle_dim_triggered && !server->idle_dpms_off &&
+        idle_ms >= (long long)server->idle_dim_timeout_sec * 1000LL) {
+      MwmBacklightInfo bl = {0};
+      if (mwm_backlight_probe(NULL, &bl) == MWM_OK && bl.percent > 5) {
+        server->idle_saved_brightness_pct = bl.percent;
+        int dim_pct = bl.percent / 4;
+        if (dim_pct < 5) dim_pct = 5;
+        (void)mwm_backlight_set_pct(NULL, dim_pct, NULL);
+      }
+      server->idle_dim_triggered = true;
+    }
+    if (server->idle_lock_timeout_sec > 0 && !server->session_locked &&
+        !server->idle_lock_triggered &&
+        idle_ms >= (long long)server->idle_lock_timeout_sec * 1000LL) {
+      lock_session_now(server);
+    }
+    if (server->idle_dpms_timeout_sec > 0 && !server->idle_dpms_off &&
+        idle_ms >= (long long)server->idle_dpms_timeout_sec * 1000LL) {
+      mwm_set_all_outputs_dpms(server, false);
+    }
+    if (server->idle_suspend_timeout_sec > 0 && !server->idle_suspend_triggered &&
+        idle_ms >= (long long)server->idle_suspend_timeout_sec * 1000LL) {
+      server->idle_suspend_triggered = true;
+      if (server->idle_lock_before_suspend && !server->session_locked) {
+        lock_session_now(server);
+      }
+      (void)mwm_system_power_action(server, "suspend");
+    }
   }
+
+  /* Built-in Night Light schedule evaluation (every 15s) */
+  if (server->last_night_light_check_ms == 0 ||
+      (now_ms - server->last_night_light_check_ms) >= 15000LL) {
+    server->last_night_light_check_ms = now_ms;
+    mwm_night_light_update(server, false);
+  }
+
+  /* Poll mnotify runtime state file for HUD bell/DND badge (every 1s) */
+  if (server->last_notify_poll_ms == 0 || (now_ms - server->last_notify_poll_ms) >= 1000LL) {
+    server->last_notify_poll_ms = now_ms;
+    bool dnd = false;
+    int cnt = 0, unread = 0;
+    if (mwm_notify_state_read(&dnd, &cnt, &unread, NULL)) {
+      if (dnd != server->notify_dnd || cnt != server->notify_history_count ||
+          unread != server->notify_unread_count) {
+        server->notify_dnd = dnd;
+        server->notify_history_count = cnt;
+        server->notify_unread_count = unread;
+        server->hud_dirty = true;
+        server->hud_last_render_sec = 0;
+      }
+    }
+  }
+
   server->last_anim_ms = now_ms;
 
   if (!server->layout_tx_active) {

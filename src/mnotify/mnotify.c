@@ -17,6 +17,7 @@
  */
 
 #include "modernwm-common.h"
+#include "mwm_notify_history.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -125,11 +126,19 @@ typedef struct {
 
   sd_bus *bus;
   sd_bus_slot *vtable_slot;
+  sd_bus_slot *ctrl_vtable_slot;
 
   MnotifyConfig cfg;
   MnotifyItem items[MNOTIFY_MAX_VISIBLE];
   int count;
   uint32_t next_id;
+
+  MwmNotifyHistory history;
+  bool history_open;
+  int history_scroll;
+  int history_item_y[8];
+  int history_item_h[8];
+  int history_visible;
 } MnotifyApp;
 
 static volatile sig_atomic_t g_running = 1;
@@ -593,6 +602,31 @@ static int dbus_notify(sd_bus_message *m, void *userdata, sd_bus_error *ret_erro
   r = sd_bus_message_read(m, "i", &expire_timeout);
   if (r < 0) return r;
 
+  /* Under Do Not Disturb, record non-OSD notifications in history and skip live popup
+   * for non-critical notifications without mutating the active toast list. */
+  if (app->history.dnd && urgency < 2 && !has_value) {
+    uint32_t dnd_id = replaces_id;
+    if (dnd_id == 0) {
+      if (app->next_id == 0) app->next_id = 1;
+      dnd_id = app->next_id++;
+    }
+    if (!sync_tag[0]) {
+      char h_app[64], h_sum[128], h_body[512];
+      sanitize_notif_text(app_name, h_app, sizeof(h_app), false);
+      sanitize_notif_text(summary, h_sum, sizeof(h_sum), false);
+      sanitize_notif_text(body, h_body, sizeof(h_body), true);
+      if (!h_sum[0] && h_app[0]) modernwm_safe_copy(h_sum, sizeof(h_sum), h_app);
+      if (!h_sum[0]) modernwm_safe_copy(h_sum, sizeof(h_sum), "Notification");
+      mwm_notify_history_push(&app->history, dnd_id, h_app, h_sum, h_body, urgency, (int64_t)time(NULL));
+      if (app->history_open) {
+        mwm_notify_history_mark_read(&app->history);
+      }
+      (void)mwm_notify_state_write(&app->history, NULL);
+    }
+    app->dirty = app->history_open;
+    return sd_bus_reply_method_return(m, "u", dnd_id);
+  }
+
   /* Locate replacement slot (by replaces_id or synchronous OSD tag) or allocate new slot */
   int slot = -1;
   uint32_t id = 0;
@@ -635,6 +669,21 @@ static int dbus_notify(sd_bus_message *m, void *userdata, sd_bus_error *ret_erro
     id = app->next_id++;
   }
 
+  /* Record non-OSD notifications in the 50-item history ring buffer. */
+  if (!has_value && !sync_tag[0]) {
+    char h_app[64], h_sum[128], h_body[512];
+    sanitize_notif_text(app_name, h_app, sizeof(h_app), false);
+    sanitize_notif_text(summary, h_sum, sizeof(h_sum), false);
+    sanitize_notif_text(body, h_body, sizeof(h_body), true);
+    if (!h_sum[0] && h_app[0]) modernwm_safe_copy(h_sum, sizeof(h_sum), h_app);
+    if (!h_sum[0]) modernwm_safe_copy(h_sum, sizeof(h_sum), "Notification");
+    mwm_notify_history_push(&app->history, id, h_app, h_sum, h_body, urgency, (int64_t)time(NULL));
+    if (app->history_open) {
+      mwm_notify_history_mark_read(&app->history);
+    }
+    (void)mwm_notify_state_write(&app->history, NULL);
+  }
+
   MnotifyItem *it = &app->items[slot];
   memset(it, 0, sizeof(*it));
   it->id = id;
@@ -671,6 +720,56 @@ static int dbus_notify(sd_bus_message *m, void *userdata, sd_bus_error *ret_erro
   return sd_bus_reply_method_return(m, "u", id);
 }
 
+static int dbus_ctrl_set_dnd(sd_bus_message *m, void *userdata, sd_bus_error *ret_err) {
+  (void)ret_err;
+  MnotifyApp *app = (MnotifyApp *)userdata;
+  int enabled = 0;
+  int r = sd_bus_message_read(m, "b", &enabled);
+  if (r < 0) return r;
+  mwm_notify_history_set_dnd(&app->history, enabled != 0);
+  (void)mwm_notify_state_write(&app->history, NULL);
+  app->dirty = true;
+  return sd_bus_reply_method_return(m, "b", app->history.dnd ? 1 : 0);
+}
+
+static int dbus_ctrl_toggle_dnd(sd_bus_message *m, void *userdata, sd_bus_error *ret_err) {
+  (void)ret_err;
+  MnotifyApp *app = (MnotifyApp *)userdata;
+  bool dnd = mwm_notify_history_toggle_dnd(&app->history);
+  (void)mwm_notify_state_write(&app->history, NULL);
+  app->dirty = true;
+  return sd_bus_reply_method_return(m, "b", dnd ? 1 : 0);
+}
+
+static int dbus_ctrl_get_dnd(sd_bus_message *m, void *userdata, sd_bus_error *ret_err) {
+  (void)ret_err;
+  MnotifyApp *app = (MnotifyApp *)userdata;
+  return sd_bus_reply_method_return(m, "b", app->history.dnd ? 1 : 0);
+}
+
+static int dbus_ctrl_toggle_history(sd_bus_message *m, void *userdata, sd_bus_error *ret_err) {
+  (void)ret_err;
+  MnotifyApp *app = (MnotifyApp *)userdata;
+  app->history_open = !app->history_open;
+  app->history_scroll = 0;
+  if (app->history_open) {
+    mwm_notify_history_mark_read(&app->history);
+    (void)mwm_notify_state_write(&app->history, NULL);
+  }
+  app->dirty = true;
+  return sd_bus_reply_method_return(m, "b", app->history_open ? 1 : 0);
+}
+
+static int dbus_ctrl_clear_history(sd_bus_message *m, void *userdata, sd_bus_error *ret_err) {
+  (void)ret_err;
+  MnotifyApp *app = (MnotifyApp *)userdata;
+  mwm_notify_history_clear(&app->history);
+  app->history_scroll = 0;
+  (void)mwm_notify_state_write(&app->history, NULL);
+  app->dirty = true;
+  return sd_bus_reply_method_return(m, "");
+}
+
 static const sd_bus_vtable k_notify_vtable[] = {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("GetCapabilities", "", "as", dbus_get_capabilities, SD_BUS_VTABLE_UNPRIVILEGED),
@@ -679,6 +778,16 @@ static const sd_bus_vtable k_notify_vtable[] = {
     SD_BUS_METHOD("GetServerInformation", "", "ssss", dbus_get_server_info, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_SIGNAL("NotificationClosed", "uu", 0),
     SD_BUS_SIGNAL("ActionInvoked", "us", 0),
+    SD_BUS_VTABLE_END
+};
+
+static const sd_bus_vtable k_ctrl_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("SetDnd", "b", "b", dbus_ctrl_set_dnd, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("ToggleDnd", "", "b", dbus_ctrl_toggle_dnd, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetDnd", "", "b", dbus_ctrl_get_dnd, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("ToggleHistory", "", "b", dbus_ctrl_toggle_history, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("ClearHistory", "", "", dbus_ctrl_clear_history, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END
 };
 
@@ -776,6 +885,28 @@ static int measure_text_height(const char *font_str, const char *text, int max_w
 }
 
 static int compute_stack_layout(MnotifyApp *app) {
+  if (app->history_open) {
+    int y = 44 + MNOTIFY_CARD_GAP;
+    app->history_visible = 0;
+    if (app->history.count <= 0) {
+      return y + 64;
+    }
+    if (app->history_scroll < 0) app->history_scroll = 0;
+    if (app->history_scroll >= app->history.count) {
+      app->history_scroll = app->history.count - 1;
+    }
+    int max_show = 8;
+    for (int i = 0; i < max_show && (app->history_scroll + i) < app->history.count; i++) {
+      int h = 64;
+      app->history_item_y[i] = y;
+      app->history_item_h[i] = h;
+      app->history_visible++;
+      y += h + MNOTIFY_CARD_GAP;
+    }
+    if (y > MNOTIFY_CARD_GAP) y -= MNOTIFY_CARD_GAP;
+    return y;
+  }
+
   int y = 0;
   int text_w = MNOTIFY_CARD_W - (MNOTIFY_PAD_X * 2) - 10;
   for (int i = 0; i < app->count; i++) {
@@ -825,7 +956,8 @@ static const struct wl_buffer_listener k_buf_listener = {
 
 static void render_toasts(MnotifyApp *app) {
   if (!app->surface_configured || !app->surface || !app->shm ||
-      app->surface_w <= 0 || app->surface_h <= 0 || app->count <= 0) {
+      app->surface_w <= 0 || app->surface_h <= 0 ||
+      (!app->history_open && app->count <= 0)) {
     return;
   }
 
@@ -874,7 +1006,139 @@ static void render_toasts(MnotifyApp *app) {
   double rad = (double)(app->cfg.rounding > 0 ? app->cfg.rounding : 10);
   int text_w = MNOTIFY_CARD_W - (MNOTIFY_PAD_X * 2) - 10;
 
-  for (int i = 0; i < app->count; i++) {
+  if (app->history_open) {
+    /* Header bar: NOTIFICATIONS (N) | DND | CLEAR | X */
+    rounded_rect(cr, 1.0, 1.0, (double)w - 2.0, 42.0, rad);
+    cairo_set_source_rgba(cr, app->cfg.panel_bg.r, app->cfg.panel_bg.g,
+                          app->cfg.panel_bg.b, 0.96);
+    cairo_fill(cr);
+    rounded_rect(cr, 1.0, 1.0, (double)w - 2.0, 42.0, rad);
+    cairo_set_source_rgba(cr, app->cfg.accent.r, app->cfg.accent.g, app->cfg.accent.b, 0.85);
+    cairo_set_line_width(cr, 1.5);
+    cairo_stroke(cr);
+
+    char hdr[64];
+    snprintf(hdr, sizeof(hdr), "NOTIFICATIONS (%d)", app->history.count);
+    PangoFontDescription *hd = cached_font_desc("JetBrains Mono Bold 9");
+    if (hd) pango_layout_set_font_description(layout, hd);
+    pango_layout_set_width(layout, 180 * PANGO_SCALE);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+    pango_layout_set_text(layout, hdr, -1);
+    cairo_set_source_rgba(cr, app->cfg.text.r, app->cfg.text.g, app->cfg.text.b, 0.96);
+    cairo_move_to(cr, 12.0, 14.0);
+    pango_cairo_show_layout(cr, layout);
+
+    /* [DND] button: x=[w-148..w-98] */
+    rounded_rect(cr, (double)(w - 148), 9.0, 46.0, 24.0, 6.0);
+    if (app->history.dnd) {
+      cairo_set_source_rgba(cr, app->cfg.accent.r, app->cfg.accent.g, app->cfg.accent.b, 0.92);
+    } else {
+      cairo_set_source_rgba(cr, app->cfg.surface_bg.r, app->cfg.surface_bg.g, app->cfg.surface_bg.b, 0.92);
+    }
+    cairo_fill(cr);
+    PangoFontDescription *bd = cached_font_desc("JetBrains Mono Bold 8");
+    if (bd) pango_layout_set_font_description(layout, bd);
+    pango_layout_set_width(layout, 46 * PANGO_SCALE);
+    pango_layout_set_text(layout, "DND", -1);
+    if (app->history.dnd) {
+      cairo_set_source_rgba(cr, app->cfg.void_bg.r, app->cfg.void_bg.g, app->cfg.void_bg.b, 0.98);
+    } else {
+      cairo_set_source_rgba(cr, app->cfg.muted.r, app->cfg.muted.g, app->cfg.muted.b, 0.95);
+    }
+    cairo_move_to(cr, (double)(w - 138), 15.0);
+    pango_cairo_show_layout(cr, layout);
+
+    /* [CLEAR] button: x=[w-96..w-40] */
+    rounded_rect(cr, (double)(w - 96), 9.0, 52.0, 24.0, 6.0);
+    cairo_set_source_rgba(cr, app->cfg.surface_bg.r, app->cfg.surface_bg.g, app->cfg.surface_bg.b, 0.92);
+    cairo_fill(cr);
+    pango_layout_set_width(layout, 52 * PANGO_SCALE);
+    pango_layout_set_text(layout, "CLEAR", -1);
+    cairo_set_source_rgba(cr, app->cfg.text.r, app->cfg.text.g, app->cfg.text.b, 0.92);
+    cairo_move_to(cr, (double)(w - 89), 15.0);
+    pango_cairo_show_layout(cr, layout);
+
+    /* [X] close button: x=[w-36..w-10] */
+    rounded_rect(cr, (double)(w - 36), 9.0, 26.0, 24.0, 6.0);
+    cairo_set_source_rgba(cr, app->cfg.surface_bg.r, app->cfg.surface_bg.g, app->cfg.surface_bg.b, 0.92);
+    cairo_fill(cr);
+    pango_layout_set_width(layout, 26 * PANGO_SCALE);
+    pango_layout_set_text(layout, "X", -1);
+    cairo_set_source_rgba(cr, app->cfg.muted.r, app->cfg.muted.g, app->cfg.muted.b, 0.95);
+    cairo_move_to(cr, (double)(w - 27), 15.0);
+    pango_cairo_show_layout(cr, layout);
+
+    if (app->history.count <= 0) {
+      double cy = 44.0 + (double)MNOTIFY_CARD_GAP;
+      rounded_rect(cr, 1.0, cy + 1.0, (double)w - 2.0, 62.0, rad);
+      cairo_set_source_rgba(cr, app->cfg.surface_bg.r, app->cfg.surface_bg.g,
+                            app->cfg.surface_bg.b, 0.92);
+      cairo_fill(cr);
+      PangoFontDescription *ed = cached_font_desc("Plus Jakarta Sans 9.5");
+      if (ed) pango_layout_set_font_description(layout, ed);
+      pango_layout_set_width(layout, (w - 24) * PANGO_SCALE);
+      pango_layout_set_text(layout, app->history.dnd ? "Do Not Disturb is active — no notifications."
+                                                     : "No recent notifications.", -1);
+      cairo_set_source_rgba(cr, app->cfg.muted.r, app->cfg.muted.g, app->cfg.muted.b, 0.90);
+      cairo_move_to(cr, 14.0, cy + 23.0);
+      pango_cairo_show_layout(cr, layout);
+    } else {
+      for (int i = 0; i < app->history_visible; i++) {
+        int hidx = app->history_scroll + i;
+        if (hidx >= app->history.count) break;
+        const MwmNotifyHistoryEntry *he = &app->history.entries[hidx];
+        double cy = (double)app->history_item_y[i];
+        double ch = (double)app->history_item_h[i];
+        bool hovered = (app->ptr_inside && app->hover_idx == i);
+        MnotifyRgb stripe = app->cfg.accent;
+        if (he->urgency == 0) stripe = app->cfg.muted;
+        else if (he->urgency == 2) stripe = (MnotifyRgb){0.98, 0.44, 0.52};
+
+        rounded_rect(cr, 1.0, cy + 1.0, (double)w - 2.0, ch - 2.0, rad);
+        if (hovered) {
+          cairo_set_source_rgba(cr, app->cfg.panel_bg.r, app->cfg.panel_bg.g,
+                                app->cfg.panel_bg.b, 0.96);
+        } else {
+          cairo_set_source_rgba(cr, app->cfg.surface_bg.r, app->cfg.surface_bg.g,
+                                app->cfg.surface_bg.b, 0.94);
+        }
+        cairo_fill(cr);
+        rounded_rect(cr, 1.0, cy + 1.0, (double)w - 2.0, ch - 2.0, rad);
+        cairo_set_source_rgba(cr, hovered ? stripe.r : app->cfg.border_col.r,
+                              hovered ? stripe.g : app->cfg.border_col.g,
+                              hovered ? stripe.b : app->cfg.border_col.b,
+                              hovered ? 0.95 : 0.80);
+        cairo_set_line_width(cr, 1.2);
+        cairo_stroke(cr);
+
+        PangoFontDescription *ad = cached_font_desc("JetBrains Mono Bold 8");
+        if (ad) pango_layout_set_font_description(layout, ad);
+        pango_layout_set_width(layout, text_w * PANGO_SCALE);
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+        pango_layout_set_height(layout, -1);
+        pango_layout_set_text(layout, he->app_name, -1);
+        cairo_set_source_rgba(cr, stripe.r, stripe.g, stripe.b, 0.92);
+        cairo_move_to(cr, 14.0, cy + 8.0);
+        pango_cairo_show_layout(cr, layout);
+
+        PangoFontDescription *sd = cached_font_desc("Plus Jakarta Sans Bold 9.5");
+        if (sd) pango_layout_set_font_description(layout, sd);
+        pango_layout_set_text(layout, he->summary, -1);
+        cairo_set_source_rgba(cr, app->cfg.text.r, app->cfg.text.g, app->cfg.text.b, 0.96);
+        cairo_move_to(cr, 14.0, cy + 23.0);
+        pango_cairo_show_layout(cr, layout);
+
+        if (he->body[0]) {
+          PangoFontDescription *bdesc = cached_font_desc("Plus Jakarta Sans 8.5");
+          if (bdesc) pango_layout_set_font_description(layout, bdesc);
+          pango_layout_set_text(layout, he->body, -1);
+          cairo_set_source_rgba(cr, app->cfg.muted.r, app->cfg.muted.g, app->cfg.muted.b, 0.90);
+          cairo_move_to(cr, 14.0, cy + 41.0);
+          pango_cairo_show_layout(cr, layout);
+        }
+      }
+    }
+  } else for (int i = 0; i < app->count; i++) {
     MnotifyItem *it = &app->items[i];
     double cx = 0.0;
     double cy = (double)it->card_y;
@@ -1055,7 +1319,7 @@ static const struct zwlr_layer_surface_v1_listener k_layer_listener = {
 };
 
 static void sync_overlay_surface(MnotifyApp *app) {
-  if (app->count <= 0) {
+  if (app->count <= 0 && !app->history_open) {
     if (app->surface_mapped) {
       destroy_overlay_surface(app);
     }
@@ -1107,6 +1371,15 @@ static void sync_overlay_surface(MnotifyApp *app) {
 /* ---------- Pointer Interaction (Click to Dismiss / Invoke Default Action) ---------- */
 
 static int hit_test_item(const MnotifyApp *app, double y) {
+  if (app->history_open) {
+    for (int i = 0; i < app->history_visible; i++) {
+      if (y >= (double)app->history_item_y[i] &&
+          y <= (double)(app->history_item_y[i] + app->history_item_h[i])) {
+        return i;
+      }
+    }
+    return -1;
+  }
   for (int i = 0; i < app->count; i++) {
     if (y >= (double)app->items[i].card_y &&
         y <= (double)(app->items[i].card_y + app->items[i].card_h)) {
@@ -1162,6 +1435,42 @@ static void ptr_button(void *data, struct wl_pointer *ptr, uint32_t serial,
   MnotifyApp *app = (MnotifyApp *)data;
   if (state != WL_POINTER_BUTTON_STATE_PRESSED || !app->ptr_inside) return;
 
+  if (app->history_open) {
+    if (button == BTN_RIGHT) {
+      app->history_open = false;
+      app->dirty = true;
+      return;
+    }
+    if (button == BTN_LEFT) {
+      int w = app->surface_w > 0 ? app->surface_w : MNOTIFY_CARD_W;
+      if (app->ptr_y <= 44.0) {
+        if (app->ptr_x >= (double)(w - 148) && app->ptr_x <= (double)(w - 102)) {
+          (void)mwm_notify_history_toggle_dnd(&app->history);
+          (void)mwm_notify_state_write(&app->history, NULL);
+          app->dirty = true;
+        } else if (app->ptr_x >= (double)(w - 96) && app->ptr_x <= (double)(w - 44)) {
+          mwm_notify_history_clear(&app->history);
+          app->history_scroll = 0;
+          (void)mwm_notify_state_write(&app->history, NULL);
+          app->dirty = true;
+        } else if (app->ptr_x >= (double)(w - 36)) {
+          app->history_open = false;
+          app->dirty = true;
+        }
+        return;
+      }
+      int idx = hit_test_item(app, app->ptr_y);
+      if (idx >= 0) {
+        int hidx = app->history_scroll + idx;
+        if (mwm_notify_history_remove_at(&app->history, hidx)) {
+          (void)mwm_notify_state_write(&app->history, NULL);
+          app->dirty = true;
+        }
+      }
+    }
+    return;
+  }
+
   if (button == BTN_RIGHT) {
     dismiss_all(app, 2u);
     return;
@@ -1179,7 +1488,17 @@ static void ptr_button(void *data, struct wl_pointer *ptr, uint32_t serial,
 
 static void ptr_axis(void *data, struct wl_pointer *ptr, uint32_t time_ms,
                      uint32_t axis, wl_fixed_t value) {
-  (void)data; (void)ptr; (void)time_ms; (void)axis; (void)value;
+  (void)ptr; (void)time_ms;
+  MnotifyApp *app = (MnotifyApp *)data;
+  if (!app->history_open || axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
+  double dv = wl_fixed_to_double(value);
+  if (dv > 0.0 && app->history_scroll + 1 < app->history.count) {
+    app->history_scroll++;
+    app->dirty = true;
+  } else if (dv < 0.0 && app->history_scroll > 0) {
+    app->history_scroll--;
+    app->dirty = true;
+  }
 }
 
 static void ptr_frame(void *data, struct wl_pointer *ptr) {
@@ -1429,6 +1748,43 @@ static int run_send_cli(int argc, char **argv) {
   return r < 0 ? 1 : 0;
 }
 
+static int run_ctrl_cli(const char *method, int has_bool_arg, int bool_arg) {
+  sd_bus *bus = NULL;
+  int r = sd_bus_default_user(&bus);
+  if (r < 0 || !bus) {
+    fprintf(stderr, "[mnotify] Failed to connect to user D-Bus: %s\n", strerror(-r));
+    return 1;
+  }
+  sd_bus_error err = SD_BUS_ERROR_NULL;
+  sd_bus_message *reply = NULL;
+  if (has_bool_arg) {
+    r = sd_bus_call_method(bus, "org.freedesktop.Notifications",
+                           "/org/freedesktop/Notifications",
+                           "org.modernwm.Notify", method,
+                           &err, &reply, "b", bool_arg ? 1 : 0);
+  } else {
+    r = sd_bus_call_method(bus, "org.freedesktop.Notifications",
+                           "/org/freedesktop/Notifications",
+                           "org.modernwm.Notify", method,
+                           &err, &reply, "");
+  }
+  if (r < 0) {
+    fprintf(stderr, "[mnotify] %s failed: %s\n", method,
+            err.message ? err.message : strerror(-r));
+  } else if (reply && (strcmp(method, "GetDnd") == 0 ||
+                       strcmp(method, "ToggleDnd") == 0 ||
+                       strcmp(method, "SetDnd") == 0)) {
+    int state = 0;
+    if (sd_bus_message_read(reply, "b", &state) >= 0) {
+      printf("dnd=%s\n", state ? "on" : "off");
+    }
+  }
+  sd_bus_error_free(&err);
+  if (reply) sd_bus_message_unref(reply);
+  sd_bus_unref(bus);
+  return r < 0 ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
@@ -1441,6 +1797,24 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[i], "--send") == 0) {
       return run_send_cli(argc, argv);
+    }
+    if (strcmp(argv[i], "--history") == 0) {
+      return run_ctrl_cli("ToggleHistory", 0, 0);
+    }
+    if (strcmp(argv[i], "--clear-history") == 0) {
+      return run_ctrl_cli("ClearHistory", 0, 0);
+    }
+    if (strcmp(argv[i], "--dnd") == 0) {
+      const char *arg = (i + 1 < argc) ? argv[i + 1] : "toggle";
+      if (strcasecmp(arg, "on") == 0 || strcmp(arg, "1") == 0 || strcasecmp(arg, "true") == 0) {
+        return run_ctrl_cli("SetDnd", 1, 1);
+      } else if (strcasecmp(arg, "off") == 0 || strcmp(arg, "0") == 0 || strcasecmp(arg, "false") == 0) {
+        return run_ctrl_cli("SetDnd", 1, 0);
+      } else if (strcasecmp(arg, "status") == 0 || strcasecmp(arg, "get") == 0) {
+        return run_ctrl_cli("GetDnd", 0, 0);
+      } else {
+        return run_ctrl_cli("ToggleDnd", 0, 0);
+      }
     }
   }
 
@@ -1468,6 +1842,8 @@ int main(int argc, char **argv) {
 
   MnotifyApp app;
   memset(&app, 0, sizeof(app));
+  mwm_notify_history_init(&app.history);
+  (void)mwm_notify_state_write(&app.history, NULL);
   app.hover_idx = -1;
   app.last_top_margin = -1;
   app.next_id = 1;
@@ -1506,6 +1882,11 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[mnotify] Failed to register Notifications D-Bus vtable: %s\n", strerror(-r));
     goto cleanup;
   }
+
+  (void)sd_bus_add_object_vtable(app.bus, &app.ctrl_vtable_slot,
+                                 "/org/freedesktop/Notifications",
+                                 "org.modernwm.Notify",
+                                 k_ctrl_vtable, &app);
 
   r = sd_bus_request_name(app.bus, "org.freedesktop.Notifications", 0);
   if (r < 0) {
@@ -1621,6 +2002,7 @@ int main(int argc, char **argv) {
 cleanup:
   /* unified teardown: every exit path releases all held resources */
   destroy_overlay_surface(&app);
+  if (app.ctrl_vtable_slot) { sd_bus_slot_unref(app.ctrl_vtable_slot); app.ctrl_vtable_slot = NULL; }
   if (app.vtable_slot) { sd_bus_slot_unref(app.vtable_slot); app.vtable_slot = NULL; }
   if (app.bus) { sd_bus_unref(app.bus); app.bus = NULL; }
   if (app.pointer) { wl_pointer_destroy(app.pointer); app.pointer = NULL; }

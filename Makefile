@@ -24,7 +24,9 @@ COMMON_SRC := \
 	src/common/mwm_ipc_proto.c \
 	src/common/mwm_backlight.c \
 	src/common/mwm_mpris.c \
-	src/common/mwm_sandbox_policy.c
+	src/common/mwm_sandbox_policy.c \
+	src/common/mwm_night_light.c \
+	src/common/mwm_notify_history.c
 
 COMP_BIN := build/modernwm-compositor
 COMP_SRC := \
@@ -48,9 +50,9 @@ MMENU_SRC    := src/mmenu/mmenu.c src/common/modernwm-common.c src/common/mwm_ip
 MLOCK_BIN    := build/mlock
 MLOCK_SRC    := src/mlock/mlock.c src/common/modernwm-common.c src/common/modernwm-img.c src/waykey/waykey_common.c
 MNOTIFY_BIN  := build/mnotify
-MNOTIFY_SRC  := src/mnotify/mnotify.c src/common/modernwm-common.c
+MNOTIFY_SRC  := src/mnotify/mnotify.c src/common/modernwm-common.c src/common/mwm_notify_history.c
 CFG_BIN      := build/mwm-config-cli
-CFG_SRC      := src/mwm-config/mwm-config-engine.c src/common/modernwm-common.c src/common/mwm_ipc_proto.c
+CFG_SRC      := src/mwm-config/mwm-config-engine.c src/common/modernwm-common.c src/common/mwm_ipc_proto.c src/common/mwm_night_light.c
 CFG_GUI_SRC  := src/mwm-config/mwm-config-wayland.c src/common/modernwm-img.c
 # mwm-config-cli is a single Wayland GUI entry point (the legacy terminal
 # CLI/TUI has been removed); the same binary also carries the wallpaper flags.
@@ -259,8 +261,13 @@ $(COMP_BIN): $(COMP_SRC) $(PROTO_H) $(PROTO_C) $(LAYER_PROTO_H) $(LAYER_PROTO_C)
 		SD_CFLAGS="-DMODERNWM_HAS_SYSTEMD=1 $$("$(PKG_CONFIG)" --cflags libsystemd)"; \
 		SD_LIBS="$$("$(PKG_CONFIG)" --libs libsystemd)"; \
 	fi; \
-	BUILD_CFLAGS="$(C_STD) -O2 $(HARDEN_CFLAGS) -Wall -Wextra -Wno-unused-parameter -DWLR_USE_UNSTABLE -Isrc/compositor -Isrc/common $$("$(PKG_CONFIG)" --cflags "$$WLR_PKG" wayland-server xkbcommon pixman-1 libdrm) $$XCB_CFLAGS $$XCB_WM_CFLAGS $$XCB_ERR_CFLAGS $$LCMS_CFLAGS $$UI_CFLAGS $$JPEG_CFLAGS $$SD_CFLAGS"; \
-	LIBS="$$("$(PKG_CONFIG)" --libs "$$WLR_PKG" wayland-server xkbcommon pixman-1 libdrm) $$XCB_LIBS $$XCB_WM_LIBS $$XCB_ERR_LIBS $$LCMS_LIBS $$UI_LIBS $$JPEG_LIBS $$SD_LIBS -lm"; \
+	LIBINPUT_CFLAGS=""; LIBINPUT_LIBS=""; \
+	if "$(PKG_CONFIG)" --exists libinput 2>/dev/null; then \
+		LIBINPUT_CFLAGS="-DMODERNWM_HAS_LIBINPUT_PKG=1 $$("$(PKG_CONFIG)" --cflags libinput)"; \
+		LIBINPUT_LIBS="$$("$(PKG_CONFIG)" --libs libinput)"; \
+	fi; \
+	BUILD_CFLAGS="$(C_STD) -O2 $(HARDEN_CFLAGS) -Wall -Wextra -Wno-unused-parameter -DWLR_USE_UNSTABLE -Isrc/compositor -Isrc/common $$("$(PKG_CONFIG)" --cflags "$$WLR_PKG" wayland-server xkbcommon pixman-1 libdrm) $$XCB_CFLAGS $$XCB_WM_CFLAGS $$XCB_ERR_CFLAGS $$LCMS_CFLAGS $$UI_CFLAGS $$JPEG_CFLAGS $$SD_CFLAGS $$LIBINPUT_CFLAGS"; \
+	LIBS="$$("$(PKG_CONFIG)" --libs "$$WLR_PKG" wayland-server xkbcommon pixman-1 libdrm) $$XCB_LIBS $$XCB_WM_LIBS $$XCB_ERR_LIBS $$LCMS_LIBS $$UI_LIBS $$JPEG_LIBS $$SD_LIBS $$LIBINPUT_LIBS -lm"; \
 	echo "[modernwm] Compiling native Wayland compositor against $$WLR_PKG..."; \
 	"$(CC)" $$BUILD_CFLAGS -o "$(COMP_BIN)" $(COMP_SRC) "$(PROTO_C)" "$(LAYER_PROTO_C)" $(HARDEN_LDFLAGS) $$LIBS
 

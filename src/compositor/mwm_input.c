@@ -247,6 +247,14 @@ static bool handle_compositor_keybinding(struct modernwm_server *server,
     wake_compositor_loop(server);
     return true;
   }
+  if (matches_keybind_spec(modifiers, sym, &server->kb_switch_layout)) {
+    mwm_cycle_xkb_layout(server);
+    return true;
+  }
+  if (matches_keybind_spec(modifiers, sym, &server->kb_notify_history)) {
+    mwm_toggle_notify_history();
+    return true;
+  }
   if (matches_keybind_spec(modifiers, sym, &server->kb_kill_active)) {
     struct modernwm_window *target = server->focused_window;
     if (!target) {
@@ -408,11 +416,14 @@ static void execute_xp_menu_action(struct modernwm_server *server,
   }
 }
 
+static void update_xkb_hud_state(struct modernwm_server *server, struct wlr_keyboard *wlr_kb);
+
 static void keyboard_handle_modifiers(struct wl_listener *listener, void *data) {
   (void)data;
   struct modernwm_keyboard *kb = wl_container_of(listener, kb, modifiers);
-  if (kb->server && kb->server->idle_notifier) {
-    wlr_idle_notifier_v1_notify_activity(kb->server->idle_notifier, kb->server->seat);
+  if (kb->server) {
+    mwm_notify_user_activity(kb->server);
+    update_xkb_hud_state(kb->server, kb->wlr_keyboard);
   }
   wlr_seat_set_keyboard(kb->server->seat, kb->wlr_keyboard);
   wlr_seat_keyboard_notify_modifiers(kb->server->seat, &kb->wlr_keyboard->modifiers);
@@ -460,11 +471,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
   struct modernwm_server *server = kb->server;
   struct wlr_keyboard_key_event *event = data;
 
-  server->last_activity_ms = get_monotonic_ms();
-  if (!server->session_locked) server->idle_lock_triggered = false;
-  if (server->idle_notifier) {
-    wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
-  }
+  mwm_notify_user_activity(server);
 
   uint32_t keycode = event->keycode + 8;
   const xkb_keysym_t *syms = NULL;
@@ -712,6 +719,204 @@ static void keyboard_handle_destroy(struct wl_listener *listener, void *data) {
   }
 }
 
+void mwm_notify_user_activity(struct modernwm_server *server) {
+  if (!server) return;
+  server->last_activity_ms = get_monotonic_ms();
+  if (!server->session_locked) {
+    server->idle_lock_triggered = false;
+    server->idle_suspend_triggered = false;
+  }
+  if (server->idle_dim_triggered) {
+    server->idle_dim_triggered = false;
+    if (server->idle_saved_brightness_pct > 0) {
+      (void)mwm_backlight_set_pct(NULL, server->idle_saved_brightness_pct, NULL);
+    }
+  }
+  if (server->idle_dpms_off) {
+    mwm_set_all_outputs_dpms(server, true);
+  }
+  if (server->idle_notifier && server->seat) {
+    wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
+  }
+}
+
+static void update_xkb_hud_state(struct modernwm_server *server, struct wlr_keyboard *wlr_kb) {
+  if (!server || !wlr_kb || !wlr_kb->keymap) return;
+  xkb_layout_index_t num = xkb_keymap_num_layouts(wlr_kb->keymap);
+  server->xkb_layout_count = (int)num;
+  xkb_layout_index_t active = 0;
+  if (wlr_kb->xkb_state) {
+    for (xkb_layout_index_t i = 0; i < num; i++) {
+      if (xkb_state_layout_index_is_active(wlr_kb->xkb_state, i, XKB_STATE_LAYOUT_EFFECTIVE) > 0) {
+        active = i;
+        break;
+      }
+    }
+  }
+  server->xkb_active_layout_idx = (int)active;
+
+  /* Derive compact 2-3 char badge from configured layout token or XKB name */
+  char short_name[16] = {0};
+  if (server->input_xkb_layout[0]) {
+    const char *p = server->input_xkb_layout;
+    int idx = 0;
+    while (*p) {
+      while (*p == ' ' || *p == ',') p++;
+      if (!*p) break;
+      const char *start = p;
+      while (*p && *p != ',' && *p != ' ') p++;
+      if (idx == (int)active) {
+        size_t len = (size_t)(p - start);
+        if (len > 4) len = 4;
+        for (size_t j = 0; j < len; j++) {
+          short_name[j] = (char)toupper((unsigned char)start[j]);
+        }
+        short_name[len] = '\0';
+        break;
+      }
+      idx++;
+    }
+  }
+  if (!short_name[0]) {
+    const char *lname = xkb_keymap_layout_get_name(wlr_kb->keymap, active);
+    if (lname && lname[0]) {
+      for (size_t j = 0; j < 2 && lname[j]; j++) {
+        short_name[j] = (char)toupper((unsigned char)lname[j]);
+      }
+    } else {
+      snprintf(short_name, sizeof(short_name), "L%u", (unsigned)active + 1);
+    }
+  }
+  if (strcmp(server->xkb_active_layout_short, short_name) != 0) {
+    snprintf(server->xkb_active_layout_short, sizeof(server->xkb_active_layout_short),
+             "%.15s", short_name);
+    server->hud_dirty = true;
+    server->hud_last_render_sec = 0;
+  }
+}
+
+static void apply_xkb_to_keyboard(struct modernwm_server *server, struct wlr_keyboard *wlr_kb) {
+  if (!server || !wlr_kb) return;
+  struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+  if (!ctx) return;
+
+  struct xkb_rule_names rules = {
+    .rules = NULL,
+    .model = NULL,
+    .layout = server->input_xkb_layout[0] ? server->input_xkb_layout : NULL,
+    .variant = server->input_xkb_variant[0] ? server->input_xkb_variant : NULL,
+    .options = server->input_xkb_options[0] ? server->input_xkb_options : NULL,
+  };
+  struct xkb_keymap *keymap = xkb_keymap_new_from_names(ctx, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+  if (!keymap) {
+    wlr_log(WLR_ERROR, "Failed to compile XKB keymap (layout='%s' variant='%s' options='%s'); falling back to default",
+            server->input_xkb_layout, server->input_xkb_variant, server->input_xkb_options);
+    keymap = xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
+  }
+  if (keymap) {
+    wlr_keyboard_set_keymap(wlr_kb, keymap);
+    xkb_keymap_unref(keymap);
+  }
+  xkb_context_unref(ctx);
+
+  int rate = (server->input_repeat_rate >= 1 && server->input_repeat_rate <= 200)
+                 ? server->input_repeat_rate : 25;
+  int delay = (server->input_repeat_delay >= 50 && server->input_repeat_delay <= 2000)
+                  ? server->input_repeat_delay : 450;
+  wlr_keyboard_set_repeat_info(wlr_kb, rate, delay);
+  update_xkb_hud_state(server, wlr_kb);
+}
+
+void mwm_cycle_xkb_layout(struct modernwm_server *server) {
+  if (!server) return;
+  struct modernwm_keyboard *kb;
+  bool cycled = false;
+  wl_list_for_each(kb, &server->keyboards, link) {
+    struct wlr_keyboard *wlr_kb = kb->wlr_keyboard;
+    if (!wlr_kb || !wlr_kb->keymap) continue;
+    xkb_layout_index_t num = xkb_keymap_num_layouts(wlr_kb->keymap);
+    if (num < 2) continue;
+    xkb_layout_index_t next = (wlr_kb->modifiers.group + 1) % num;
+    wlr_keyboard_notify_modifiers(wlr_kb,
+                                  wlr_kb->modifiers.depressed,
+                                  wlr_kb->modifiers.latched,
+                                  wlr_kb->modifiers.locked,
+                                  next);
+    update_xkb_hud_state(server, wlr_kb);
+    cycled = true;
+  }
+  if (cycled) {
+    server->hud_dirty = true;
+    server->hud_last_render_sec = 0;
+    wake_compositor_loop(server);
+  }
+}
+
+static void apply_libinput_to_device(struct modernwm_server *server,
+                                     struct wlr_input_device *device) {
+  if (!server || !device) return;
+#ifdef MODERNWM_HAS_LIBINPUT
+  if (!wlr_input_device_is_libinput(device)) return;
+  struct libinput_device *dev = wlr_libinput_get_device_handle(device);
+  if (!dev) return;
+
+  if (libinput_device_config_tap_get_finger_count(dev) > 0) {
+    libinput_device_config_tap_set_enabled(
+        dev, server->input_tap_to_click ? LIBINPUT_CONFIG_TAP_ENABLED
+                                        : LIBINPUT_CONFIG_TAP_DISABLED);
+  }
+  if (libinput_device_config_scroll_has_natural_scroll(dev)) {
+    libinput_device_config_scroll_set_natural_scroll_enabled(
+        dev, server->input_natural_scroll ? 1 : 0);
+  }
+  if (libinput_device_config_accel_is_available(dev)) {
+    enum libinput_config_accel_profile prof =
+        (strcasecmp(server->input_accel_profile, "flat") == 0)
+            ? LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT
+            : LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
+    libinput_device_config_accel_set_profile(dev, prof);
+    double spd = server->input_accel_speed;
+    if (spd < -1.0) spd = -1.0;
+    if (spd > 1.0) spd = 1.0;
+    libinput_device_config_accel_set_speed(dev, spd);
+  }
+  if (libinput_device_config_dwt_is_available(dev)) {
+    libinput_device_config_dwt_set_enabled(
+        dev, server->input_disable_while_typing ? LIBINPUT_CONFIG_DWT_ENABLED
+                                                : LIBINPUT_CONFIG_DWT_DISABLED);
+  }
+  if (libinput_device_config_middle_emulation_is_available(dev)) {
+    libinput_device_config_middle_emulation_set_enabled(
+        dev, server->input_middle_emulation
+                 ? LIBINPUT_CONFIG_MIDDLE_EMULATION_ENABLED
+                 : LIBINPUT_CONFIG_MIDDLE_EMULATION_DISABLED);
+  }
+  if (libinput_device_config_left_handed_is_available(dev)) {
+    libinput_device_config_left_handed_set(dev, server->input_left_handed ? 1 : 0);
+  }
+#endif
+}
+
+void mwm_apply_input_config(struct modernwm_server *server) {
+  if (!server) return;
+  struct modernwm_keyboard *kb;
+  wl_list_for_each(kb, &server->keyboards, link) {
+    apply_xkb_to_keyboard(server, kb->wlr_keyboard);
+  }
+  struct modernwm_pointer *ptr;
+  wl_list_for_each(ptr, &server->pointers, link) {
+    apply_libinput_to_device(server, ptr->device);
+  }
+}
+
+static void pointer_handle_destroy(struct wl_listener *listener, void *data) {
+  (void)data;
+  struct modernwm_pointer *ptr = wl_container_of(listener, ptr, destroy);
+  wl_list_remove(&ptr->destroy.link);
+  wl_list_remove(&ptr->link);
+  free(ptr);
+}
+
 static void server_new_keyboard(struct modernwm_server *server, struct wlr_input_device *device) {
   struct wlr_keyboard *wlr_kb = wlr_keyboard_from_input_device(device);
   struct modernwm_keyboard *kb = calloc(1, sizeof(*kb));
@@ -719,22 +924,7 @@ static void server_new_keyboard(struct modernwm_server *server, struct wlr_input
   kb->server = server;
   kb->wlr_keyboard = wlr_kb;
 
-  struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-  if (!ctx) {
-    /* No XKB context; leave keyboard without keymap rather than crash. */
-    free(kb);
-    return;
-  }
-  struct xkb_keymap *keymap = xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
-  if (!keymap) {
-    xkb_context_unref(ctx);
-    free(kb);
-    return;
-  }
-  wlr_keyboard_set_keymap(wlr_kb, keymap);
-  xkb_keymap_unref(keymap);
-  xkb_context_unref(ctx);
-  wlr_keyboard_set_repeat_info(wlr_kb, 25, 450);
+  apply_xkb_to_keyboard(server, wlr_kb);
 
   kb->modifiers.notify = keyboard_handle_modifiers;
   wl_signal_add(&wlr_kb->events.modifiers, &kb->modifiers);
@@ -753,10 +943,12 @@ static void switch_handle_toggle(struct wl_listener *listener, void *data) {
   struct modernwm_server *server = sw->server;
   struct wlr_switch_toggle_event *event = data;
   if (!server || !event) return;
-  if (event->switch_type == WLR_SWITCH_TYPE_LID &&
-      event->switch_state == WLR_SWITCH_STATE_ON &&
-      server->idle_lock_on_lid_close) {
-    lock_session_now(server);
+  if (event->switch_type == WLR_SWITCH_TYPE_LID) {
+    if (event->switch_state == WLR_SWITCH_STATE_ON && server->idle_lock_on_lid_close) {
+      lock_session_now(server);
+    } else if (event->switch_state == WLR_SWITCH_STATE_OFF) {
+      mwm_notify_user_activity(server);
+    }
   }
 }
 
@@ -777,7 +969,19 @@ static void attach_input_device(struct modernwm_server *server,
     case WLR_INPUT_DEVICE_KEYBOARD:
       server_new_keyboard(server, device);
       break;
-    case WLR_INPUT_DEVICE_POINTER:
+    case WLR_INPUT_DEVICE_POINTER: {
+      wlr_cursor_attach_input_device(server->cursor, device);
+      apply_libinput_to_device(server, device);
+      struct modernwm_pointer *ptr = calloc(1, sizeof(*ptr));
+      if (ptr) {
+        ptr->server = server;
+        ptr->device = device;
+        ptr->destroy.notify = pointer_handle_destroy;
+        wl_signal_add(&device->events.destroy, &ptr->destroy);
+        wl_list_insert(&server->pointers, &ptr->link);
+      }
+      break;
+    }
     case WLR_INPUT_DEVICE_TOUCH:
     case WLR_INPUT_DEVICE_TABLET:
       wlr_cursor_attach_input_device(server->cursor, device);
@@ -1205,11 +1409,7 @@ void process_cursor_motion(struct modernwm_server *server, uint32_t time) {
 void server_cursor_motion(struct wl_listener *listener, void *data) {
   struct modernwm_server *server = wl_container_of(listener, server, cursor_motion);
   struct wlr_pointer_motion_event *event = data;
-  server->last_activity_ms = get_monotonic_ms();
-  if (!server->session_locked) server->idle_lock_triggered = false;
-  if (server->idle_notifier) {
-    wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
-  }
+  mwm_notify_user_activity(server);
 #ifdef MODERNWM_HAS_RELATIVE_POINTER
   if (server->relative_pointer_mgr && server->seat) {
     wlr_relative_pointer_manager_v1_send_relative_motion(
@@ -1219,18 +1419,42 @@ void server_cursor_motion(struct wl_listener *listener, void *data) {
         event->unaccel_dx, event->unaccel_dy);
   }
 #endif
-  wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
+  double dx = event->delta_x;
+  double dy = event->delta_y;
+#ifdef MODERNWM_HAS_POINTER_CONSTRAINTS
+  if (server->active_pointer_constraint && !server->session_locked &&
+      !server->sys_menu_open && !server->launcher_open) {
+    struct wlr_pointer_constraint_v1 *c = server->active_pointer_constraint;
+    if (c->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) {
+      return;
+    }
+    if (c->type == WLR_POINTER_CONSTRAINT_V1_CONFINED) {
+      double sx = 0.0, sy = 0.0;
+      struct wlr_surface *surf = NULL;
+      struct modernwm_window *win = NULL;
+      struct modernwm_layer_surface *lyr = NULL;
+      int lyr_idx = -1;
+      if (scene_surface_at(server, server->cursor->x, server->cursor->y,
+                           &surf, &win, &lyr, &lyr_idx, &sx, &sy) &&
+          surf == c->surface) {
+        double sx_confined = sx, sy_confined = sy;
+        if (wlr_region_confine(&c->region, sx, sy, sx + dx, sy + dy,
+                               &sx_confined, &sy_confined)) {
+          dx = sx_confined - sx;
+          dy = sy_confined - sy;
+        }
+      }
+    }
+  }
+#endif
+  wlr_cursor_move(server->cursor, &event->pointer->base, dx, dy);
   process_cursor_motion(server, event->time_msec);
 }
 
 void server_cursor_motion_absolute(struct wl_listener *listener, void *data) {
   struct modernwm_server *server = wl_container_of(listener, server, cursor_motion_absolute);
   struct wlr_pointer_motion_absolute_event *event = data;
-  server->last_activity_ms = get_monotonic_ms();
-  if (!server->session_locked) server->idle_lock_triggered = false;
-  if (server->idle_notifier) {
-    wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
-  }
+  mwm_notify_user_activity(server);
   wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
   process_cursor_motion(server, event->time_msec);
 }
@@ -1244,11 +1468,7 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
   struct modernwm_server *server = wl_container_of(listener, server, cursor_button);
   struct wlr_pointer_button_event *event = data;
 
-  server->last_activity_ms = get_monotonic_ms();
-  if (!server->session_locked) server->idle_lock_triggered = false;
-  if (server->idle_notifier) {
-    wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
-  }
+  mwm_notify_user_activity(server);
   if (server->session_locked) {
     wlr_seat_pointer_notify_button(server->seat, event->time_msec,
                                    event->button, event->state);
@@ -1370,6 +1590,9 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
           case MODERNWM_HUD_ACT_BATTERY:
             launch_battery_monitor();
             break;
+          case MODERNWM_HUD_ACT_NOTIFICATIONS:
+            mwm_toggle_notify_dnd(server);
+            break;
           default:
             break;
         }
@@ -1382,6 +1605,8 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
           server->hud_last_render_sec = 0;
           server->tooltip_dirty = true;
           wake_compositor_loop(server);
+        } else if (hud_act == MODERNWM_HUD_ACT_NOTIFICATIONS) {
+          mwm_toggle_notify_dnd(server);
         }
         return;
       }
@@ -1421,6 +1646,18 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
           server->hud_last_render_sec = 0;
           server->tooltip_dirty = true;
           wake_compositor_loop(server);
+          break;
+        case MODERNWM_HUD_ACT_NOTIFICATIONS:
+          mwm_toggle_notify_history();
+          break;
+        case MODERNWM_HUD_ACT_NIGHT_LIGHT:
+          server->night_light_enabled = !server->night_light_active;
+          server->night_light_mode = MWM_NIGHT_LIGHT_MODE_MANUAL;
+          mwm_night_light_update(server, true);
+          wake_compositor_loop(server);
+          break;
+        case MODERNWM_HUD_ACT_XKB:
+          mwm_cycle_xkb_layout(server);
           break;
         case MODERNWM_HUD_ACT_TUI:
           launch_config_tui();
@@ -1768,4 +2005,190 @@ void server_xdg_request_activate(struct wl_listener *listener, void *data) {
     }
   }
 }
+
+#ifdef MODERNWM_HAS_POINTER_GESTURES
+void server_cursor_swipe_begin(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server = wl_container_of(listener, server, cursor_swipe_begin);
+  struct wlr_pointer_swipe_begin_event *event = data;
+  if (!server || !event) return;
+  mwm_notify_user_activity(server);
+
+  if (server->input_touchpad_gestures && !server->session_locked && event->fingers == 3) {
+    server->gesture_swipe_active = true;
+    server->gesture_swipe_fingers = event->fingers;
+    server->gesture_swipe_dx = 0.0;
+    server->gesture_swipe_dy = 0.0;
+    return;
+  }
+  server->gesture_swipe_active = false;
+  if (server->pointer_gestures && server->seat) {
+    wlr_pointer_gestures_v1_send_swipe_begin(server->pointer_gestures, server->seat,
+                                             event->time_msec, event->fingers);
+  }
+}
+
+void server_cursor_swipe_update(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server = wl_container_of(listener, server, cursor_swipe_update);
+  struct wlr_pointer_swipe_update_event *event = data;
+  if (!server || !event) return;
+  mwm_notify_user_activity(server);
+
+  if (server->gesture_swipe_active) {
+    server->gesture_swipe_dx += event->dx;
+    server->gesture_swipe_dy += event->dy;
+    return;
+  }
+  if (server->pointer_gestures && server->seat) {
+    wlr_pointer_gestures_v1_send_swipe_update(server->pointer_gestures, server->seat,
+                                              event->time_msec, event->dx, event->dy);
+  }
+}
+
+void server_cursor_swipe_end(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server = wl_container_of(listener, server, cursor_swipe_end);
+  struct wlr_pointer_swipe_end_event *event = data;
+  if (!server || !event) return;
+  mwm_notify_user_activity(server);
+
+  if (server->gesture_swipe_active) {
+    double dx = server->gesture_swipe_dx;
+    double dy = server->gesture_swipe_dy;
+    server->gesture_swipe_active = false;
+    server->gesture_swipe_dx = 0.0;
+    server->gesture_swipe_dy = 0.0;
+    if (!event->cancelled && !server->session_locked) {
+      const double thresh = 48.0;
+      if (fabs(dx) >= fabs(dy) && fabs(dx) >= thresh) {
+        int next_ws = server->active_workspace_idx + (dx > 0.0 ? 1 : -1);
+        if (next_ws < 0) next_ws = server->workspace_count - 1;
+        if (next_ws >= server->workspace_count) next_ws = 0;
+        switch_to_workspace(server, next_ws);
+      } else if (fabs(dy) >= thresh) {
+        if (dy < 0.0) {
+          toggle_launcher(server);
+        } else if (server->focused_window) {
+          server->focused_window->is_floating = !server->focused_window->is_floating;
+          arrange_tiled_windows(server);
+          wake_compositor_loop(server);
+        }
+      }
+    }
+    return;
+  }
+  if (server->pointer_gestures && server->seat) {
+    wlr_pointer_gestures_v1_send_swipe_end(server->pointer_gestures, server->seat,
+                                           event->time_msec, event->cancelled);
+  }
+}
+
+void server_cursor_pinch_begin(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server = wl_container_of(listener, server, cursor_pinch_begin);
+  struct wlr_pointer_pinch_begin_event *event = data;
+  if (!server || !event) return;
+  mwm_notify_user_activity(server);
+  if (server->pointer_gestures && server->seat) {
+    wlr_pointer_gestures_v1_send_pinch_begin(server->pointer_gestures, server->seat,
+                                             event->time_msec, event->fingers);
+  }
+}
+
+void server_cursor_pinch_update(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server = wl_container_of(listener, server, cursor_pinch_update);
+  struct wlr_pointer_pinch_update_event *event = data;
+  if (!server || !event) return;
+  mwm_notify_user_activity(server);
+  if (server->pointer_gestures && server->seat) {
+    wlr_pointer_gestures_v1_send_pinch_update(server->pointer_gestures, server->seat,
+                                              event->time_msec, event->dx, event->dy,
+                                              event->scale, event->rotation);
+  }
+}
+
+void server_cursor_pinch_end(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server = wl_container_of(listener, server, cursor_pinch_end);
+  struct wlr_pointer_pinch_end_event *event = data;
+  if (!server || !event) return;
+  mwm_notify_user_activity(server);
+  if (server->pointer_gestures && server->seat) {
+    wlr_pointer_gestures_v1_send_pinch_end(server->pointer_gestures, server->seat,
+                                           event->time_msec, event->cancelled);
+  }
+}
+
+void server_cursor_hold_begin(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server = wl_container_of(listener, server, cursor_hold_begin);
+  struct wlr_pointer_hold_begin_event *event = data;
+  if (!server || !event) return;
+  mwm_notify_user_activity(server);
+  if (server->pointer_gestures && server->seat) {
+    wlr_pointer_gestures_v1_send_hold_begin(server->pointer_gestures, server->seat,
+                                            event->time_msec, event->fingers);
+  }
+}
+
+void server_cursor_hold_end(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server = wl_container_of(listener, server, cursor_hold_end);
+  struct wlr_pointer_hold_end_event *event = data;
+  if (!server || !event) return;
+  mwm_notify_user_activity(server);
+  if (server->pointer_gestures && server->seat) {
+    wlr_pointer_gestures_v1_send_hold_end(server->pointer_gestures, server->seat,
+                                          event->time_msec, event->cancelled);
+  }
+}
+#endif
+
+#ifdef MODERNWM_HAS_POINTER_CONSTRAINTS
+static void active_constraint_handle_destroy(struct wl_listener *listener, void *data) {
+  (void)data;
+  struct modernwm_server *server =
+      wl_container_of(listener, server, active_constraint_destroy);
+  if (server->active_constraint_listener_attached) {
+    wl_list_remove(&server->active_constraint_destroy.link);
+    wl_list_init(&server->active_constraint_destroy.link);
+    server->active_constraint_listener_attached = false;
+  }
+  server->active_pointer_constraint = NULL;
+}
+
+void mwm_update_pointer_constraint_for_focus(struct modernwm_server *server,
+                                             struct wlr_surface *surface) {
+  if (!server || !server->pointer_constraints || !server->seat) return;
+  struct wlr_pointer_constraint_v1 *next = NULL;
+  if (surface && !server->session_locked && !server->sys_menu_open && !server->launcher_open) {
+    next = wlr_pointer_constraints_v1_constraint_for_surface(
+        server->pointer_constraints, surface, server->seat);
+  }
+  if (server->active_pointer_constraint == next) return;
+
+  if (server->active_pointer_constraint) {
+    if (server->active_constraint_listener_attached) {
+      wl_list_remove(&server->active_constraint_destroy.link);
+      wl_list_init(&server->active_constraint_destroy.link);
+      server->active_constraint_listener_attached = false;
+    }
+    wlr_pointer_constraint_v1_send_deactivated(server->active_pointer_constraint);
+    server->active_pointer_constraint = NULL;
+  }
+  if (next) {
+    server->active_pointer_constraint = next;
+    server->active_constraint_destroy.notify = active_constraint_handle_destroy;
+    wl_signal_add(&next->events.destroy, &server->active_constraint_destroy);
+    server->active_constraint_listener_attached = true;
+    wlr_pointer_constraint_v1_send_activated(next);
+  }
+}
+
+void server_new_pointer_constraint(struct wl_listener *listener, void *data) {
+  struct modernwm_server *server =
+      wl_container_of(listener, server, new_pointer_constraint);
+  struct wlr_pointer_constraint_v1 *constraint = data;
+  if (!server || !constraint || !server->seat) return;
+  struct wlr_surface *focused = server->seat->keyboard_state.focused_surface;
+  if (focused && focused == constraint->surface) {
+    mwm_update_pointer_constraint_for_focus(server, focused);
+  }
+}
+#endif
+
 

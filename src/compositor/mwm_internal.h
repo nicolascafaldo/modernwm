@@ -181,6 +181,24 @@
 #define MODERNWM_HAS_SERVER_DECORATION 1
 #include <wlr/types/wlr_server_decoration.h>
 #endif
+#if __has_include(<wlr/types/wlr_pointer_gestures_v1.h>)
+#define MODERNWM_HAS_POINTER_GESTURES 1
+#include <wlr/types/wlr_pointer_gestures_v1.h>
+#endif
+#if __has_include(<wlr/types/wlr_pointer_constraints_v1.h>)
+#define MODERNWM_HAS_POINTER_CONSTRAINTS 1
+#include <wlr/types/wlr_pointer_constraints_v1.h>
+#include <wlr/util/region.h>
+#endif
+#if __has_include(<wlr/types/wlr_output_power_management_v1.h>)
+#define MODERNWM_HAS_OUTPUT_POWER 1
+#include <wlr/types/wlr_output_power_management_v1.h>
+#endif
+#if defined(MODERNWM_HAS_LIBINPUT_PKG) && __has_include(<wlr/backend/libinput.h>) && __has_include(<libinput.h>)
+#define MODERNWM_HAS_LIBINPUT 1
+#include <libinput.h>
+#include <wlr/backend/libinput.h>
+#endif
 #endif
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
@@ -397,6 +415,34 @@ void server_seat_request_start_drag(struct wl_listener *listener, void *data);
 void server_seat_start_drag(struct wl_listener *listener, void *data);
 void server_request_cursor_shape(struct wl_listener *listener, void *data);
 void server_xdg_request_activate(struct wl_listener *listener, void *data);
+void mwm_apply_input_config(struct modernwm_server *server);
+void mwm_cycle_xkb_layout(struct modernwm_server *server);
+void mwm_notify_user_activity(struct modernwm_server *server);
+#ifdef MODERNWM_HAS_POINTER_GESTURES
+void server_cursor_swipe_begin(struct wl_listener *listener, void *data);
+void server_cursor_swipe_update(struct wl_listener *listener, void *data);
+void server_cursor_swipe_end(struct wl_listener *listener, void *data);
+void server_cursor_pinch_begin(struct wl_listener *listener, void *data);
+void server_cursor_pinch_update(struct wl_listener *listener, void *data);
+void server_cursor_pinch_end(struct wl_listener *listener, void *data);
+void server_cursor_hold_begin(struct wl_listener *listener, void *data);
+void server_cursor_hold_end(struct wl_listener *listener, void *data);
+#endif
+#ifdef MODERNWM_HAS_POINTER_CONSTRAINTS
+void server_new_pointer_constraint(struct wl_listener *listener, void *data);
+void mwm_update_pointer_constraint_for_focus(struct modernwm_server *server,
+                                             struct wlr_surface *surface);
+#endif
+
+/* --- mwm_output.c (DPMS & Night Light) --- */
+void mwm_set_all_outputs_dpms(struct modernwm_server *server, bool power_on);
+#ifdef MODERNWM_HAS_OUTPUT_POWER
+void server_output_power_set_mode(struct wl_listener *listener, void *data);
+#endif
+void mwm_night_light_update(struct modernwm_server *server, bool force);
+bool mwm_system_power_action(struct modernwm_server *server, const char *action);
+void mwm_toggle_notify_history(void);
+void mwm_toggle_notify_dnd(struct modernwm_server *server);
 
 /* --- mwm_output.c --- */
 void apply_output_configs(struct modernwm_server *server);

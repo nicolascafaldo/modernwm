@@ -530,6 +530,65 @@ static void build_ipc_reply(struct modernwm_server *server, const char *req,
     lock_session_now(server);
     jb_kv_bool(&jb, &first, "ok", true);
     jb_kv_str(&jb, &first, "action", "lock_session");
+  } else if (strcasecmp(cmd, "switch_xkb_layout") == 0) {
+    mwm_cycle_xkb_layout(server);
+    jb_kv_bool(&jb, &first, "ok", true);
+    jb_kv_str(&jb, &first, "layout", server->xkb_active_layout_short);
+    jb_kv_int(&jb, &first, "index", server->xkb_active_layout_idx);
+  } else if (strncasecmp(cmd, "dpms ", 5) == 0) {
+    const char *arg = cmd + 5;
+    while (*arg == ' ') arg++;
+    bool on = (strcasecmp(arg, "on") == 0 || strcmp(arg, "1") == 0 || strcasecmp(arg, "true") == 0);
+    bool off = (strcasecmp(arg, "off") == 0 || strcmp(arg, "0") == 0 || strcasecmp(arg, "false") == 0);
+    if (on || off) {
+      mwm_set_all_outputs_dpms(server, on);
+      jb_kv_bool(&jb, &first, "ok", true);
+      jb_kv_bool(&jb, &first, "dpms_on", on);
+    } else {
+      jb_kv_bool(&jb, &first, "ok", false);
+      jb_kv_str(&jb, &first, "error", "usage: dpms on|off");
+    }
+  } else if (strncasecmp(cmd, "power ", 6) == 0) {
+    const char *act = cmd + 6;
+    while (*act == ' ') act++;
+    if (strcasecmp(act, "suspend") == 0 && server->idle_lock_before_suspend && !server->session_locked) {
+      lock_session_now(server);
+    }
+    bool ok = mwm_system_power_action(server, act);
+    jb_kv_bool(&jb, &first, "ok", ok);
+    jb_kv_str(&jb, &first, "action", act);
+  } else if (strcasecmp(cmd, "night_light") == 0 || strncasecmp(cmd, "night_light ", 12) == 0) {
+    const char *arg = (cmd[11] == ' ') ? (cmd + 12) : "toggle";
+    while (*arg == ' ') arg++;
+    if (strcasecmp(arg, "toggle") == 0 || !arg[0]) {
+      server->night_light_enabled = !server->night_light_active;
+      server->night_light_mode = MWM_NIGHT_LIGHT_MODE_MANUAL;
+      mwm_night_light_update(server, true);
+    } else if (strcasecmp(arg, "on") == 0) {
+      server->night_light_enabled = true;
+      server->night_light_mode = MWM_NIGHT_LIGHT_MODE_MANUAL;
+      mwm_night_light_update(server, true);
+    } else if (strcasecmp(arg, "off") == 0) {
+      server->night_light_enabled = false;
+      mwm_night_light_update(server, true);
+    } else if (strncasecmp(arg, "temp ", 5) == 0) {
+      int k = atoi(arg + 5);
+      server->night_light_temp_k = mwm_night_light_clamp_kelvin(k);
+      server->night_light_enabled = true;
+      server->night_light_mode = MWM_NIGHT_LIGHT_MODE_MANUAL;
+      mwm_night_light_update(server, true);
+    }
+    jb_kv_bool(&jb, &first, "ok", true);
+    jb_kv_bool(&jb, &first, "enabled", server->night_light_enabled);
+    jb_kv_bool(&jb, &first, "active", server->night_light_active);
+    jb_kv_int(&jb, &first, "temperature", server->night_light_temp_k);
+  } else if (strcasecmp(cmd, "notify_history") == 0) {
+    mwm_toggle_notify_history();
+    jb_kv_bool(&jb, &first, "ok", true);
+  } else if (strcasecmp(cmd, "notify_dnd") == 0) {
+    mwm_toggle_notify_dnd(server);
+    jb_kv_bool(&jb, &first, "ok", true);
+    jb_kv_bool(&jb, &first, "dnd", server->notify_dnd);
   } else if (strcasecmp(cmd, "cycle_layout") == 0) {
     cycle_tiling_layout(server);
     jb_kv_bool(&jb, &first, "ok", true);

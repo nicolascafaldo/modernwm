@@ -67,7 +67,10 @@ static void init_server_listeners(struct modernwm_server *server) {
   wl_list_init(&server->output_mgr_apply.link);
   wl_list_init(&server->output_mgr_test.link);
   wl_list_init(&server->new_idle_inhibitor.link);
+  wl_list_init(&server->output_power_set_mode.link);
   wl_list_init(&server->new_xdg_dialog.link);
+  wl_list_init(&server->new_pointer_constraint.link);
+  wl_list_init(&server->active_constraint_destroy.link);
   wl_list_init(&server->set_gamma.link);
   wl_list_init(&server->new_virtual_pointer.link);
   wl_list_init(&server->new_virtual_keyboard.link);
@@ -93,6 +96,14 @@ static void init_server_listeners(struct modernwm_server *server) {
   wl_list_init(&server->cursor_button.link);
   wl_list_init(&server->cursor_axis.link);
   wl_list_init(&server->cursor_frame.link);
+  wl_list_init(&server->cursor_swipe_begin.link);
+  wl_list_init(&server->cursor_swipe_update.link);
+  wl_list_init(&server->cursor_swipe_end.link);
+  wl_list_init(&server->cursor_pinch_begin.link);
+  wl_list_init(&server->cursor_pinch_update.link);
+  wl_list_init(&server->cursor_pinch_end.link);
+  wl_list_init(&server->cursor_hold_begin.link);
+  wl_list_init(&server->cursor_hold_end.link);
   wl_list_init(&server->new_input.link);
   wl_list_init(&server->request_cursor.link);
   wl_list_init(&server->request_set_selection.link);
@@ -106,7 +117,10 @@ static void remove_server_listeners(struct modernwm_server *server) {
   safe_wl_list_remove(&server->output_mgr_apply.link);
   safe_wl_list_remove(&server->output_mgr_test.link);
   safe_wl_list_remove(&server->new_idle_inhibitor.link);
+  safe_wl_list_remove(&server->output_power_set_mode.link);
   safe_wl_list_remove(&server->new_xdg_dialog.link);
+  safe_wl_list_remove(&server->new_pointer_constraint.link);
+  safe_wl_list_remove(&server->active_constraint_destroy.link);
   safe_wl_list_remove(&server->set_gamma.link);
   safe_wl_list_remove(&server->new_virtual_pointer.link);
   safe_wl_list_remove(&server->new_virtual_keyboard.link);
@@ -132,6 +146,14 @@ static void remove_server_listeners(struct modernwm_server *server) {
   safe_wl_list_remove(&server->cursor_button.link);
   safe_wl_list_remove(&server->cursor_axis.link);
   safe_wl_list_remove(&server->cursor_frame.link);
+  safe_wl_list_remove(&server->cursor_swipe_begin.link);
+  safe_wl_list_remove(&server->cursor_swipe_update.link);
+  safe_wl_list_remove(&server->cursor_swipe_end.link);
+  safe_wl_list_remove(&server->cursor_pinch_begin.link);
+  safe_wl_list_remove(&server->cursor_pinch_update.link);
+  safe_wl_list_remove(&server->cursor_pinch_end.link);
+  safe_wl_list_remove(&server->cursor_hold_begin.link);
+  safe_wl_list_remove(&server->cursor_hold_end.link);
   safe_wl_list_remove(&server->new_input.link);
   safe_wl_list_remove(&server->request_cursor.link);
   safe_wl_list_remove(&server->request_set_selection.link);
@@ -286,6 +308,7 @@ int main(int argc, char *argv[]) {
   wl_list_init(&server->outputs);
   wl_list_init(&server->keyboards);
   wl_list_init(&server->switches);
+  wl_list_init(&server->pointers);
   wl_list_init(&server->sandbox_clients);
   init_server_listeners(server);
 
@@ -429,6 +452,25 @@ int main(int argc, char *argv[]) {
 #endif
 #ifdef MODERNWM_HAS_RELATIVE_POINTER
   server->relative_pointer_mgr = wlr_relative_pointer_manager_v1_create(server->wl_display);
+#endif
+#ifdef MODERNWM_HAS_POINTER_GESTURES
+  server->pointer_gestures = wlr_pointer_gestures_v1_create(server->wl_display);
+#endif
+#ifdef MODERNWM_HAS_POINTER_CONSTRAINTS
+  server->pointer_constraints = wlr_pointer_constraints_v1_create(server->wl_display);
+  if (server->pointer_constraints) {
+    server->new_pointer_constraint.notify = server_new_pointer_constraint;
+    wl_signal_add(&server->pointer_constraints->events.new_constraint,
+                  &server->new_pointer_constraint);
+  }
+#endif
+#ifdef MODERNWM_HAS_OUTPUT_POWER
+  server->output_power_mgr = wlr_output_power_manager_v1_create(server->wl_display);
+  if (server->output_power_mgr) {
+    server->output_power_set_mode.notify = server_output_power_set_mode;
+    wl_signal_add(&server->output_power_mgr->events.set_mode,
+                  &server->output_power_set_mode);
+  }
 #endif
 #ifdef MODERNWM_HAS_GAMMA_CONTROL
   server->gamma_control_mgr = wlr_gamma_control_manager_v1_create(server->wl_display);
@@ -576,6 +618,24 @@ int main(int argc, char *argv[]) {
   wl_signal_add(&server->cursor->events.axis, &server->cursor_axis);
   server->cursor_frame.notify = server_cursor_frame;
   wl_signal_add(&server->cursor->events.frame, &server->cursor_frame);
+#ifdef MODERNWM_HAS_POINTER_GESTURES
+  server->cursor_swipe_begin.notify = server_cursor_swipe_begin;
+  wl_signal_add(&server->cursor->events.swipe_begin, &server->cursor_swipe_begin);
+  server->cursor_swipe_update.notify = server_cursor_swipe_update;
+  wl_signal_add(&server->cursor->events.swipe_update, &server->cursor_swipe_update);
+  server->cursor_swipe_end.notify = server_cursor_swipe_end;
+  wl_signal_add(&server->cursor->events.swipe_end, &server->cursor_swipe_end);
+  server->cursor_pinch_begin.notify = server_cursor_pinch_begin;
+  wl_signal_add(&server->cursor->events.pinch_begin, &server->cursor_pinch_begin);
+  server->cursor_pinch_update.notify = server_cursor_pinch_update;
+  wl_signal_add(&server->cursor->events.pinch_update, &server->cursor_pinch_update);
+  server->cursor_pinch_end.notify = server_cursor_pinch_end;
+  wl_signal_add(&server->cursor->events.pinch_end, &server->cursor_pinch_end);
+  server->cursor_hold_begin.notify = server_cursor_hold_begin;
+  wl_signal_add(&server->cursor->events.hold_begin, &server->cursor_hold_begin);
+  server->cursor_hold_end.notify = server_cursor_hold_end;
+  wl_signal_add(&server->cursor->events.hold_end, &server->cursor_hold_end);
+#endif
 
   server->seat = wlr_seat_create(server->wl_display, "seat0");
   if (!server->seat) {

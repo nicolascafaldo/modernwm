@@ -513,10 +513,38 @@ static void init_default_state(ModernwmConfigState *s) {
 
   safe_copy(s->menu_command, sizeof(s->menu_command), "mmenu");
 
+  s->show_notifications = true;
+  s->show_night_light = true;
+  s->show_xkb = true;
+
   s->idle_lock_timeout = 600;
+  s->idle_dim_timeout = 0;
+  s->idle_dpms_timeout = 0;
+  s->idle_suspend_timeout = 0;
+  s->idle_lock_before_suspend = true;
   s->idle_respect_inhibitors = true;
   s->idle_lock_on_lid_close = true;
   safe_copy(s->lock_command, sizeof(s->lock_command), "mlock");
+
+  s->input_xkb_layout[0] = '\0';
+  s->input_xkb_variant[0] = '\0';
+  s->input_xkb_options[0] = '\0';
+  s->input_repeat_rate = 25;
+  s->input_repeat_delay = 450;
+  s->input_tap_to_click = true;
+  s->input_natural_scroll = false;
+  safe_copy(s->input_accel_profile, sizeof(s->input_accel_profile), "adaptive");
+  s->input_accel_speed = 0.0;
+  s->input_disable_while_typing = true;
+  s->input_middle_emulation = false;
+  s->input_left_handed = false;
+  s->input_touchpad_gestures = true;
+
+  s->night_light_enabled = false;
+  safe_copy(s->night_light_mode, sizeof(s->night_light_mode), "schedule");
+  s->night_light_temperature = 4000;
+  safe_copy(s->night_light_start_time, sizeof(s->night_light_start_time), "21:00");
+  safe_copy(s->night_light_end_time, sizeof(s->night_light_end_time), "07:00");
 
   s->lock_wallpaper_path[0] = '\0';
   s->lock_blur_radius = 6;
@@ -549,6 +577,8 @@ static void init_default_state(ModernwmConfigState *s) {
   safe_copy(s->kb_fullscreen, sizeof(s->kb_fullscreen), "Alt+F");
   safe_copy(s->kb_lock_screen, sizeof(s->kb_lock_screen), "Super+L");
   safe_copy(s->kb_toggle_sandbox, sizeof(s->kb_toggle_sandbox), "Alt+Shift+S");
+  safe_copy(s->kb_switch_layout, sizeof(s->kb_switch_layout), "Super+Space");
+  safe_copy(s->kb_notify_history, sizeof(s->kb_notify_history), "Alt+N");
   safe_copy(s->kb_reload_config, sizeof(s->kb_reload_config), "Alt+R");
   safe_copy(s->kb_exit_compositor, sizeof(s->kb_exit_compositor), "Alt+Shift+Escape");
 
@@ -610,8 +640,8 @@ static bool preserve_key_section(const ModernwmConfigState *s, const char *sec, 
 static bool is_known_section(const char *sec) {
   static const char *known[] = {
     "wallpaper","workspaces","renderer","decoration","outputs","includes","palette",
-    "tiling","status_bar","menu","stable_black_hole","idle","lock","lock_screen","mlock",
-    "session","sandbox","keybinds","apps","default_apps",
+    "tiling","status_bar","menu","stable_black_hole","idle","input","night_light",
+    "lock","lock_screen","mlock","session","sandbox","keybinds","apps","default_apps",
   };
   for (size_t i = 0; i < sizeof(known)/sizeof(known[0]); i++)
     if (strcmp(sec, known[i]) == 0) return true;
@@ -873,6 +903,9 @@ static bool load_config(ModernwmConfigState *s) {
       else if (strcmp(key, "show_bluetooth") == 0) s->show_bluetooth = parse_bool(val, false);
       else if (strcmp(key, "show_volume") == 0) s->show_volume = parse_bool(val, false);
       else if (strcmp(key, "show_media") == 0) s->show_media = parse_bool(val, false);
+      else if (strcmp(key, "show_notifications") == 0) s->show_notifications = parse_bool(val, true);
+      else if (strcmp(key, "show_night_light") == 0) s->show_night_light = parse_bool(val, true);
+      else if (strcmp(key, "show_xkb") == 0) s->show_xkb = parse_bool(val, true);
       else preserve_key(s, "status_bar", trim_inplace(raw));   /* no known match -> preserve verbatim */
     } else if (strcmp(sec, "menu") == 0 || strcmp(sec, "stable_black_hole") == 0) {
       if (strcmp(key, "command") == 0 || strcmp(key, "menu_command") == 0 ||
@@ -884,6 +917,14 @@ static bool load_config(ModernwmConfigState *s) {
     } else if (strcmp(sec, "idle") == 0) {
       if (strcmp(key, "lock_timeout") == 0 || strcmp(key, "timeout") == 0) {
         s->idle_lock_timeout = clamp_i(parse_int_or(val, 600), 0, 86400);
+      } else if (strcmp(key, "dim_timeout") == 0) {
+        s->idle_dim_timeout = clamp_i(parse_int_or(val, 0), 0, 86400);
+      } else if (strcmp(key, "dpms_timeout") == 0) {
+        s->idle_dpms_timeout = clamp_i(parse_int_or(val, 0), 0, 86400);
+      } else if (strcmp(key, "suspend_timeout") == 0) {
+        s->idle_suspend_timeout = clamp_i(parse_int_or(val, 0), 0, 86400);
+      } else if (strcmp(key, "lock_before_suspend") == 0) {
+        s->idle_lock_before_suspend = parse_bool(val, true);
       } else if (strcmp(key, "respect_inhibitors") == 0) {
         s->idle_respect_inhibitors = parse_bool(val, false);
       } else if (strcmp(key, "lock_on_lid_close") == 0 || strcmp(key, "lid_lock") == 0) {
@@ -892,6 +933,52 @@ static bool load_config(ModernwmConfigState *s) {
         safe_copy(s->lock_command, sizeof(s->lock_command), val[0] ? val : "mlock");
       } else {
         preserve_key(s, "idle", trim_inplace(raw));   /* no known match -> preserve verbatim */
+      }
+    } else if (strcmp(sec, "input") == 0) {
+      if (strcmp(key, "xkb_layout") == 0 || strcmp(key, "layout") == 0) {
+        safe_copy(s->input_xkb_layout, sizeof(s->input_xkb_layout), val);
+      } else if (strcmp(key, "xkb_variant") == 0 || strcmp(key, "variant") == 0) {
+        safe_copy(s->input_xkb_variant, sizeof(s->input_xkb_variant), val);
+      } else if (strcmp(key, "xkb_options") == 0 || strcmp(key, "options") == 0) {
+        safe_copy(s->input_xkb_options, sizeof(s->input_xkb_options), val);
+      } else if (strcmp(key, "repeat_rate") == 0) {
+        s->input_repeat_rate = clamp_i(parse_int_or(val, 25), 1, 200);
+      } else if (strcmp(key, "repeat_delay") == 0) {
+        s->input_repeat_delay = clamp_i(parse_int_or(val, 450), 50, 2000);
+      } else if (strcmp(key, "tap_to_click") == 0) {
+        s->input_tap_to_click = parse_bool(val, true);
+      } else if (strcmp(key, "natural_scroll") == 0) {
+        s->input_natural_scroll = parse_bool(val, false);
+      } else if (strcmp(key, "accel_profile") == 0) {
+        safe_copy(s->input_accel_profile, sizeof(s->input_accel_profile),
+                  ci_eq(val, "flat") ? "flat" : "adaptive");
+      } else if (strcmp(key, "accel_speed") == 0) {
+        s->input_accel_speed = clamp_d(parse_double_or(val, 0.0), -1.0, 1.0);
+      } else if (strcmp(key, "disable_while_typing") == 0) {
+        s->input_disable_while_typing = parse_bool(val, true);
+      } else if (strcmp(key, "middle_emulation") == 0) {
+        s->input_middle_emulation = parse_bool(val, false);
+      } else if (strcmp(key, "left_handed") == 0) {
+        s->input_left_handed = parse_bool(val, false);
+      } else if (strcmp(key, "touchpad_gestures") == 0) {
+        s->input_touchpad_gestures = parse_bool(val, true);
+      } else {
+        preserve_key(s, "input", trim_inplace(raw));
+      }
+    } else if (strcmp(sec, "night_light") == 0) {
+      if (strcmp(key, "enabled") == 0) {
+        s->night_light_enabled = parse_bool(val, false);
+      } else if (strcmp(key, "mode") == 0) {
+        safe_copy(s->night_light_mode, sizeof(s->night_light_mode),
+                  ci_eq(val, "manual") ? "manual" : "schedule");
+      } else if (strcmp(key, "temperature") == 0 || strcmp(key, "temp") == 0) {
+        s->night_light_temperature = clamp_i(parse_int_or(val, 4000), 1500, 6500);
+      } else if (strcmp(key, "start_time") == 0 || strcmp(key, "start") == 0) {
+        safe_copy(s->night_light_start_time, sizeof(s->night_light_start_time), val[0] ? val : "21:00");
+      } else if (strcmp(key, "end_time") == 0 || strcmp(key, "end") == 0) {
+        safe_copy(s->night_light_end_time, sizeof(s->night_light_end_time), val[0] ? val : "07:00");
+      } else {
+        preserve_key(s, "night_light", trim_inplace(raw));
       }
     } else if (strcmp(sec, "lock") == 0 || strcmp(sec, "lock_screen") == 0 || strcmp(sec, "mlock") == 0) {
       if (strcmp(key, "wallpaper") == 0 || strcmp(key, "wallpaper_path") == 0 || strcmp(key, "path") == 0) {
@@ -955,6 +1042,8 @@ static bool load_config(ModernwmConfigState *s) {
       else if (strcmp(key, "fullscreen") == 0) safe_copy(s->kb_fullscreen, sizeof(s->kb_fullscreen), val);
       else if (strcmp(key, "lock_screen") == 0 || strcmp(key, "lock") == 0) safe_copy(s->kb_lock_screen, sizeof(s->kb_lock_screen), val);
       else if (strcmp(key, "toggle_sandbox") == 0 || strcmp(key, "sandbox") == 0) safe_copy(s->kb_toggle_sandbox, sizeof(s->kb_toggle_sandbox), val);
+      else if (strcmp(key, "switch_layout") == 0 || strcmp(key, "xkb_layout") == 0) safe_copy(s->kb_switch_layout, sizeof(s->kb_switch_layout), val);
+      else if (strcmp(key, "notify_history") == 0 || strcmp(key, "notifications") == 0) safe_copy(s->kb_notify_history, sizeof(s->kb_notify_history), val);
       else if (strcmp(key, "reload_config") == 0 || strcmp(key, "reload_universe") == 0) safe_copy(s->kb_reload_config, sizeof(s->kb_reload_config), val);
       else if (strcmp(key, "exit_compositor") == 0) safe_copy(s->kb_exit_compositor, sizeof(s->kb_exit_compositor), val);
       else if (strcmp(key, "bind") == 0 || strcmp(key, "custom_bind") == 0) {
@@ -1137,6 +1226,9 @@ static void write_full_config(FILE *fp, const ModernwmConfigState *s) {
   fprintf(fp, "show_bluetooth = %s\n", s->show_bluetooth ? "true" : "false");
   fprintf(fp, "show_volume = %s\n", s->show_volume ? "true" : "false");
   fprintf(fp, "show_media = %s\n", s->show_media ? "true" : "false");
+  fprintf(fp, "show_notifications = %s\n", s->show_notifications ? "true" : "false");
+  fprintf(fp, "show_night_light = %s\n", s->show_night_light ? "true" : "false");
+  fprintf(fp, "show_xkb = %s\n", s->show_xkb ? "true" : "false");
   preserve_key_section(s, "status_bar", fp);   /* known first, then unknown inside section */
   fprintf(fp, "\n");
 
@@ -1151,11 +1243,41 @@ static void write_full_config(FILE *fp, const ModernwmConfigState *s) {
   }
 
   fprintf(fp, "[idle]\n");
+  fprintf(fp, "dim_timeout = %d\n", clamp_i(s->idle_dim_timeout, 0, 86400));
   fprintf(fp, "lock_timeout = %d\n", clamp_i(s->idle_lock_timeout, 0, 86400));
+  fprintf(fp, "dpms_timeout = %d\n", clamp_i(s->idle_dpms_timeout, 0, 86400));
+  fprintf(fp, "suspend_timeout = %d\n", clamp_i(s->idle_suspend_timeout, 0, 86400));
+  fprintf(fp, "lock_before_suspend = %s\n", s->idle_lock_before_suspend ? "true" : "false");
   fprintf(fp, "respect_inhibitors = %s\n", s->idle_respect_inhibitors ? "true" : "false");
   fprintf(fp, "lock_on_lid_close = %s\n", s->idle_lock_on_lid_close ? "true" : "false");
   kv_quoted(fp, "lock_command", s->lock_command[0] ? s->lock_command : "mlock");
   preserve_key_section(s, "idle", fp);   /* known first, then unknown inside section */
+  fprintf(fp, "\n");
+
+  fprintf(fp, "[input]\n");
+  kv_quoted(fp, "xkb_layout", s->input_xkb_layout);
+  kv_quoted(fp, "xkb_variant", s->input_xkb_variant);
+  kv_quoted(fp, "xkb_options", s->input_xkb_options);
+  fprintf(fp, "repeat_rate = %d\n", clamp_i(s->input_repeat_rate, 1, 200));
+  fprintf(fp, "repeat_delay = %d\n", clamp_i(s->input_repeat_delay, 50, 2000));
+  fprintf(fp, "tap_to_click = %s\n", s->input_tap_to_click ? "true" : "false");
+  fprintf(fp, "natural_scroll = %s\n", s->input_natural_scroll ? "true" : "false");
+  kv_quoted(fp, "accel_profile", s->input_accel_profile[0] ? s->input_accel_profile : "adaptive");
+  fprintf(fp, "accel_speed = %.2f\n", clamp_d(s->input_accel_speed, -1.0, 1.0));
+  fprintf(fp, "disable_while_typing = %s\n", s->input_disable_while_typing ? "true" : "false");
+  fprintf(fp, "middle_emulation = %s\n", s->input_middle_emulation ? "true" : "false");
+  fprintf(fp, "left_handed = %s\n", s->input_left_handed ? "true" : "false");
+  fprintf(fp, "touchpad_gestures = %s\n", s->input_touchpad_gestures ? "true" : "false");
+  preserve_key_section(s, "input", fp);
+  fprintf(fp, "\n");
+
+  fprintf(fp, "[night_light]\n");
+  fprintf(fp, "enabled = %s\n", s->night_light_enabled ? "true" : "false");
+  kv_quoted(fp, "mode", s->night_light_mode[0] ? s->night_light_mode : "schedule");
+  fprintf(fp, "temperature = %d\n", clamp_i(s->night_light_temperature, 1500, 6500));
+  kv_quoted(fp, "start_time", s->night_light_start_time[0] ? s->night_light_start_time : "21:00");
+  kv_quoted(fp, "end_time", s->night_light_end_time[0] ? s->night_light_end_time : "07:00");
+  preserve_key_section(s, "night_light", fp);
   fprintf(fp, "\n");
 
   fprintf(fp, "[lock]\n");
@@ -1214,6 +1336,8 @@ static void write_full_config(FILE *fp, const ModernwmConfigState *s) {
   kv_quoted(fp, "fullscreen", s->kb_fullscreen);
   kv_quoted(fp, "lock_screen", s->kb_lock_screen[0] ? s->kb_lock_screen : "Super+L");
   kv_quoted(fp, "toggle_sandbox", s->kb_toggle_sandbox[0] ? s->kb_toggle_sandbox : "Alt+Shift+S");
+  kv_quoted(fp, "switch_layout", s->kb_switch_layout[0] ? s->kb_switch_layout : "Super+Space");
+  kv_quoted(fp, "notify_history", s->kb_notify_history[0] ? s->kb_notify_history : "Alt+N");
   kv_quoted(fp, "reload_config", s->kb_reload_config);
   kv_quoted(fp, "exit_compositor", s->kb_exit_compositor);
   int active_binds = 0;
@@ -1764,6 +1888,7 @@ const char *TABS[] = {
   "colors",
   "status_bar",
   "keybinds",
+  "input",
   "session",
   "renderer",
   "lock_idle",};
@@ -1774,6 +1899,7 @@ const char *TAB_LABELS[] = {
   "Colors",
   "Status Bar",
   "Keybinds",
+  "Input",
   "Session & Sandbox",
   "Display",
   "Lock & Idle",};

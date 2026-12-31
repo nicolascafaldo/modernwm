@@ -133,15 +133,44 @@ typedef struct {
   bool show_bluetooth;
   bool show_volume;
   bool show_media;
+  bool show_notifications;
+  bool show_night_light;
+  bool show_xkb;
 
   /* [menu] (legacy alias: [stable_black_hole]) */
   char menu_command[64];
 
   /* [idle] */
   int idle_lock_timeout;
+  int idle_dim_timeout;
+  int idle_dpms_timeout;
+  int idle_suspend_timeout;
+  bool idle_lock_before_suspend;
   bool idle_respect_inhibitors;
   bool idle_lock_on_lid_close;
   char lock_command[128];
+
+  /* [input] */
+  char input_xkb_layout[128];
+  char input_xkb_variant[128];
+  char input_xkb_options[128];
+  int input_repeat_rate;
+  int input_repeat_delay;
+  bool input_tap_to_click;
+  bool input_natural_scroll;
+  char input_accel_profile[16];
+  double input_accel_speed;
+  bool input_disable_while_typing;
+  bool input_middle_emulation;
+  bool input_left_handed;
+  bool input_touchpad_gestures;
+
+  /* [night_light] */
+  bool night_light_enabled;
+  char night_light_mode[16];
+  int night_light_temperature;
+  char night_light_start_time[16];
+  char night_light_end_time[16];
 
   /* [lock] */
   char lock_wallpaper_path[512];
@@ -177,6 +206,8 @@ typedef struct {
   char kb_fullscreen[48];
   char kb_lock_screen[48];
   char kb_toggle_sandbox[48];
+  char kb_switch_layout[48];
+  char kb_notify_history[48];
   char kb_reload_config[48];
   char kb_exit_compositor[48];
   CustomKeybind custom_keybinds[MAX_CUSTOM_KEYBINDS];

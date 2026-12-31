@@ -14,9 +14,12 @@
 - `Alt+F` — Toggle fullscreen / monocle
 - `Alt+1..9` / `Alt+Shift+1..9` — Switch workspace / move active window
 - `Alt+Shift+S` — Cycle active workspace sandbox mode (`off` / `ephemeral` / `persistent`)
+- `Super+Space` — Cycle configured XKB keyboard layouts (`[input] xkb_layout`)
+- `Alt+N` — Toggle Notification Center history drawer (`mnotify --history`)
 - `Super+L` — Lock session (`mlock`)
-- `Alt+R` — Reload `~/.config/modernwm/modernwm.config`
+- `Alt+R` — Reload `~/.config/modernwm/modernwm.config` (live reloads `[input]`, `[night_light]`, `[idle]`, outputs, and HUD)
 - `Alt+Shift+Escape` — Exit ModernWM
+- **3-finger touchpad swipes** (when `[input] touchpad_gestures = true`): Left/Right switches workspaces, Up toggles launcher, Down toggles floating.
 
 ## Sandboxed Workspaces (`msandbox`)
 
@@ -37,7 +40,11 @@ clipboard = "isolated"
 
 ## Built-in Status Bar (HUD)
 
-Toggle bar widgets in `~/.config/modernwm/modernwm.config` under `[status_bar]` (`show_workspaces`, `show_clock`, `show_volume`, `show_media`, ...), then reload with `Alt+R` (or `SIGUSR2`).
+Toggle bar widgets in `~/.config/modernwm/modernwm.config` under `[status_bar]` (`show_workspaces`, `show_clock`, `show_volume`, `show_media`, `show_notifications`, `show_night_light`, `show_xkb`, ...), then reload with `Alt+R` (or `SIGUSR2`).
+
+- **Notifications / DND pill (`N:0` / `DND`)**: Left-click toggles the Notification Center history drawer; right-click or middle-click toggles Do Not Disturb.
+- **Night Light pill (`NL`)**: Click to toggle warm DRM gamma filtering (`[night_light]`).
+- **Keyboard Layout pill (`US`/`ES`/…)**: Shown automatically when multiple XKB layouts are configured; click to cycle.
 
 The media pill (`show_media = true`) follows the active MPRIS player and shows the current track:
 
@@ -51,7 +58,7 @@ The media pill (`show_media = true`) follows the active MPRIS player and shows t
 - `modernwm --backlight +5%` / `modernwm --media play-pause`
 - `modernwm --screenshot --region` (`mshot`)
 - `modernwm --clip --list` (`mclip`)
-- `modernwm --notify --send "Title" "Body"` (`mnotify`)
+- `modernwm --notify --send "Title" "Body"` / `mnotify --history` / `mnotify --dnd toggle` (`mnotify`)
 - `modernwm --sandbox --check` (`msandbox`)
 
 ## IPC Socket Authentication

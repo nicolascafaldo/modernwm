@@ -665,6 +665,8 @@ static void init_default_deco_tiling_keybinds(struct modernwm_server *server) {
   parse_keybind_spec("Alt+f", &server->kb_fullscreen);
   parse_keybind_spec("Super+l", &server->kb_lock_screen);
   parse_keybind_spec("Alt+Shift+s", &server->kb_toggle_sandbox);
+  parse_keybind_spec("Super+space", &server->kb_switch_layout);
+  parse_keybind_spec("Alt+n", &server->kb_notify_history);
   parse_keybind_spec("Alt+r", &server->kb_reload);
   parse_keybind_spec("Alt+Shift+Escape", &server->kb_exit);
   server->custom_bind_count = 0;
@@ -683,12 +685,39 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
 
   /* Defaults before parsing modernwm.config */
   server->idle_lock_timeout_sec = 600;
+  server->idle_dim_timeout_sec = 0;
+  server->idle_dpms_timeout_sec = 0;
+  server->idle_suspend_timeout_sec = 0;
+  server->idle_lock_before_suspend = true;
   server->idle_respect_inhibitors = true;
   server->idle_lock_on_lid_close = true;
   snprintf(server->lock_command, sizeof(server->lock_command), "mlock");
   snprintf(server->polkit_agent_cmd, sizeof(server->polkit_agent_cmd), "auto");
   snprintf(server->secret_service_cmd, sizeof(server->secret_service_cmd), "auto");
   server->keyring_lock_with_mlock = true;
+
+  /* [input] defaults */
+  server->input_xkb_layout[0] = '\0';
+  server->input_xkb_variant[0] = '\0';
+  server->input_xkb_options[0] = '\0';
+  server->input_repeat_rate = 25;
+  server->input_repeat_delay = 450;
+  server->input_tap_to_click = true;
+  server->input_natural_scroll = false;
+  snprintf(server->input_accel_profile, sizeof(server->input_accel_profile), "adaptive");
+  server->input_accel_speed = 0.0;
+  server->input_disable_while_typing = true;
+  server->input_middle_emulation = false;
+  server->input_left_handed = false;
+  server->input_touchpad_gestures = true;
+
+  /* [night_light] defaults */
+  server->night_light_enabled = false;
+  server->night_light_mode = MWM_NIGHT_LIGHT_MODE_SCHEDULE;
+  server->night_light_temp_k = MWM_NIGHT_LIGHT_DEFAULT_K;
+  server->night_light_start_min = 21 * 60;
+  server->night_light_end_min = 7 * 60;
+
   if (access("/usr/share/modernwm/wallpapers/alpine-dusk.png", R_OK) == 0) {
     modernwm_safe_copy(server->wallpaper_path, sizeof(server->wallpaper_path),
                      "/usr/share/modernwm/wallpapers/alpine-dusk.png");
@@ -713,6 +742,9 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
   server->status_bar_show_bluetooth = false;
   server->status_bar_show_volume = false;
   server->status_bar_show_media = true;
+  server->status_bar_show_notifications = true;
+  server->status_bar_show_night_light = true;
+  server->status_bar_show_xkb = true;
   if (!server->renderer_backend[0]) {
     snprintf(server->renderer_backend, sizeof(server->renderer_backend), "auto");
   }
@@ -1110,6 +1142,8 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
         else if (strcmp(key, "fullscreen") == 0) parse_keybind_spec(val_raw, &server->kb_fullscreen);
         else if (strcmp(key, "lock_screen") == 0 || strcmp(key, "lock") == 0) parse_keybind_spec(val_raw, &server->kb_lock_screen);
         else if (strcmp(key, "toggle_sandbox") == 0 || strcmp(key, "sandbox") == 0) parse_keybind_spec(val_raw, &server->kb_toggle_sandbox);
+        else if (strcmp(key, "switch_layout") == 0 || strcmp(key, "xkb_layout") == 0) parse_keybind_spec(val_raw, &server->kb_switch_layout);
+        else if (strcmp(key, "notify_history") == 0 || strcmp(key, "notifications") == 0) parse_keybind_spec(val_raw, &server->kb_notify_history);
         else if (strcmp(key, "reload_config") == 0 || strcmp(key, "reload_universe") == 0) parse_keybind_spec(val_raw, &server->kb_reload);
         else if (strcmp(key, "exit_compositor") == 0) parse_keybind_spec(val_raw, &server->kb_exit);
         else if ((strcmp(key, "bind") == 0 || strcmp(key, "custom_bind") == 0) &&
@@ -1165,6 +1199,9 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
         else if (strcmp(key, "show_bluetooth") == 0) server->status_bar_show_bluetooth = is_true;
         else if (strcmp(key, "show_volume") == 0) server->status_bar_show_volume = is_true;
         else if (strcmp(key, "show_media") == 0) server->status_bar_show_media = is_true;
+        else if (strcmp(key, "show_notifications") == 0) server->status_bar_show_notifications = is_true;
+        else if (strcmp(key, "show_night_light") == 0) server->status_bar_show_night_light = is_true;
+        else if (strcmp(key, "show_xkb") == 0) server->status_bar_show_xkb = is_true;
         continue;
       }
 
@@ -1190,6 +1227,25 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
           if (v < 0) v = 0;
           if (v > 86400) v = 86400;
           server->idle_lock_timeout_sec = v;
+        } else if (strcmp(key, "dim_timeout") == 0) {
+          int v = atoi(val_raw);
+          if (v < 0) v = 0;
+          if (v > 86400) v = 86400;
+          server->idle_dim_timeout_sec = v;
+        } else if (strcmp(key, "dpms_timeout") == 0) {
+          int v = atoi(val_raw);
+          if (v < 0) v = 0;
+          if (v > 86400) v = 86400;
+          server->idle_dpms_timeout_sec = v;
+        } else if (strcmp(key, "suspend_timeout") == 0) {
+          int v = atoi(val_raw);
+          if (v < 0) v = 0;
+          if (v > 86400) v = 86400;
+          server->idle_suspend_timeout_sec = v;
+        } else if (strcmp(key, "lock_before_suspend") == 0) {
+          char sval[32];
+          parse_trimmed_quoted(val_raw, sval, sizeof(sval));
+          server->idle_lock_before_suspend = (strcasecmp(sval, "true") == 0 || strcmp(sval, "1") == 0);
         } else if (strcmp(key, "respect_inhibitors") == 0) {
           char sval[32];
           parse_trimmed_quoted(val_raw, sval, sizeof(sval));
@@ -1203,6 +1259,70 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
           parse_trimmed_quoted(val_raw, cval, sizeof(cval));
           snprintf(server->lock_command, sizeof(server->lock_command), "%s",
                    cval[0] ? cval : "mlock");
+        }
+        continue;
+      }
+
+      if (strcmp(section, "input") == 0) {
+        char sval[128];
+        parse_trimmed_quoted(val_raw, sval, sizeof(sval));
+        bool is_true = (strcasecmp(sval, "true") == 0 || strcmp(sval, "1") == 0 || strcasecmp(sval, "on") == 0);
+        if (strcmp(key, "xkb_layout") == 0 || strcmp(key, "layout") == 0) {
+          snprintf(server->input_xkb_layout, sizeof(server->input_xkb_layout), "%.127s", sval);
+        } else if (strcmp(key, "xkb_variant") == 0 || strcmp(key, "variant") == 0) {
+          snprintf(server->input_xkb_variant, sizeof(server->input_xkb_variant), "%.127s", sval);
+        } else if (strcmp(key, "xkb_options") == 0 || strcmp(key, "options") == 0) {
+          snprintf(server->input_xkb_options, sizeof(server->input_xkb_options), "%.127s", sval);
+        } else if (strcmp(key, "repeat_rate") == 0) {
+          int v = atoi(sval);
+          if (v >= 1 && v <= 200) server->input_repeat_rate = v;
+        } else if (strcmp(key, "repeat_delay") == 0) {
+          int v = atoi(sval);
+          if (v >= 50 && v <= 2000) server->input_repeat_delay = v;
+        } else if (strcmp(key, "tap_to_click") == 0) {
+          server->input_tap_to_click = is_true;
+        } else if (strcmp(key, "natural_scroll") == 0) {
+          server->input_natural_scroll = is_true;
+        } else if (strcmp(key, "accel_profile") == 0) {
+          snprintf(server->input_accel_profile, sizeof(server->input_accel_profile), "%s",
+                   strcasecmp(sval, "flat") == 0 ? "flat" : "adaptive");
+        } else if (strcmp(key, "accel_speed") == 0) {
+          double sp = strtod(sval, NULL);
+          if (sp < -1.0) sp = -1.0;
+          if (sp > 1.0) sp = 1.0;
+          server->input_accel_speed = sp;
+        } else if (strcmp(key, "disable_while_typing") == 0) {
+          server->input_disable_while_typing = is_true;
+        } else if (strcmp(key, "middle_emulation") == 0) {
+          server->input_middle_emulation = is_true;
+        } else if (strcmp(key, "left_handed") == 0) {
+          server->input_left_handed = is_true;
+        } else if (strcmp(key, "touchpad_gestures") == 0) {
+          server->input_touchpad_gestures = is_true;
+        }
+        continue;
+      }
+
+      if (strcmp(section, "night_light") == 0) {
+        char sval[64];
+        parse_trimmed_quoted(val_raw, sval, sizeof(sval));
+        bool is_true = (strcasecmp(sval, "true") == 0 || strcmp(sval, "1") == 0 || strcasecmp(sval, "on") == 0);
+        if (strcmp(key, "enabled") == 0) {
+          server->night_light_enabled = is_true;
+        } else if (strcmp(key, "mode") == 0) {
+          server->night_light_mode = mwm_night_light_parse_mode(sval);
+        } else if (strcmp(key, "temperature") == 0 || strcmp(key, "temp") == 0) {
+          server->night_light_temp_k = mwm_night_light_clamp_kelvin(atoi(sval));
+        } else if (strcmp(key, "start_time") == 0 || strcmp(key, "start") == 0) {
+          int mins = 0;
+          if (mwm_night_light_parse_hhmm(sval, &mins)) {
+            server->night_light_start_min = mins;
+          }
+        } else if (strcmp(key, "end_time") == 0 || strcmp(key, "end") == 0) {
+          int mins = 0;
+          if (mwm_night_light_parse_hhmm(sval, &mins)) {
+            server->night_light_end_min = mins;
+          }
         }
         continue;
       }
@@ -1427,6 +1547,8 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
   }
 
   if (is_reload) {
+    mwm_apply_input_config(server);
+    mwm_night_light_update(server, true);
     apply_output_configs(server);
     sync_all_outputs_geometry(server);
     arrange_layers(server);

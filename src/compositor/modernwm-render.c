@@ -1941,6 +1941,9 @@ struct hud_layout {
 
   int right_bound;
   int clock_x, clock_w;
+  int notif_x, notif_w;
+  int nl_x, nl_w;
+  int xkb_x, xkb_w;
   int tui_x, tui_w;
   int media_x, media_w;
   int bat_x, bat_w;
@@ -1951,6 +1954,9 @@ struct hud_layout {
   int sys_x, sys_w;
 
   char clock_lbl[20];
+  char notif_lbl[16];
+  char nl_lbl[12];
+  char xkb_lbl[16];
   char media_lbl[80];
   char bat_lbl[20];
   char vol_lbl[20];
@@ -1983,6 +1989,49 @@ static void compute_hud_layout(struct modernwm_server *server, int out_w,
     rx -= l->clock_w;
     l->clock_x = rx;
     rx -= 6;
+  }
+
+  if (server->status_bar_show_notifications) {
+    if (server->notify_dnd) {
+      snprintf(l->notif_lbl, sizeof(l->notif_lbl), "DND");
+    } else if (server->notify_unread_count > 0) {
+      snprintf(l->notif_lbl, sizeof(l->notif_lbl), "N:%d", server->notify_unread_count);
+    } else {
+      snprintf(l->notif_lbl, sizeof(l->notif_lbl), "N:%d", server->notify_history_count);
+    }
+    l->notif_w = text_width_px(l->notif_lbl, 1) + 14;
+    if (rx - l->notif_w > 260) {
+      rx -= l->notif_w;
+      l->notif_x = rx;
+      rx -= 6;
+    } else {
+      l->notif_w = 0;
+    }
+  }
+
+  if (server->status_bar_show_night_light) {
+    snprintf(l->nl_lbl, sizeof(l->nl_lbl), "NL");
+    l->nl_w = text_width_px(l->nl_lbl, 1) + 14;
+    if (rx - l->nl_w > 260) {
+      rx -= l->nl_w;
+      l->nl_x = rx;
+      rx -= 6;
+    } else {
+      l->nl_w = 0;
+    }
+  }
+
+  if (server->status_bar_show_xkb && server->xkb_layout_count > 1) {
+    const char *xl = server->xkb_active_layout_short[0] ? server->xkb_active_layout_short : "KB";
+    snprintf(l->xkb_lbl, sizeof(l->xkb_lbl), "%.12s", xl);
+    l->xkb_w = text_width_px(l->xkb_lbl, 1) + 14;
+    if (rx - l->xkb_w > 260) {
+      rx -= l->xkb_w;
+      l->xkb_x = rx;
+      rx -= 6;
+    } else {
+      l->xkb_w = 0;
+    }
   }
 
   if (server->status_bar_show_media) {
@@ -2446,6 +2495,52 @@ void modernwm_render_hud_frame(struct modernwm_server *server, int out_w) {
     draw_text_vcentered(px, bar_w, MODERNWM_HUD_HEIGHT,
                         l.media_x + l.media_w / 2, ico_cy, l.media_lbl, 1,
                         mcol, 0.94, false, true, true, true, true);
+  }
+  if (l.xkb_w > 0) {
+    bool hov = (server->hud_hover_action == MODERNWM_HUD_ACT_XKB);
+    draw_styled_rounded_rect(px, bar_w, MODERNWM_HUD_HEIGHT,
+                             l.xkb_x, sy_pill, l.xkb_w, 24, pill_r,
+                             hov ? mix_argb(c_panel, c_accent, 0.16) : mod_idle_fill,
+                             hov ? 0.84 : 0.58, 1,
+                             bstyle, hov,
+                             hov ? bar_col_a : inact_col_a,
+                             hov ? bar_col_b : inact_col_b,
+                             hov ? 0.88 : 0.38, true);
+    draw_text_vcentered(px, bar_w, MODERNWM_HUD_HEIGHT,
+                        l.xkb_x + l.xkb_w / 2, ico_cy, l.xkb_lbl, 1,
+                        c_text, 0.94, false, true, true, true, true);
+  }
+  if (l.nl_w > 0) {
+    bool hov = (server->hud_hover_action == MODERNWM_HUD_ACT_NIGHT_LIGHT);
+    bool active = server->night_light_active;
+    uint32_t ncol = active ? c_accent : c_muted;
+    draw_styled_rounded_rect(px, bar_w, MODERNWM_HUD_HEIGHT,
+                             l.nl_x, sy_pill, l.nl_w, 24, pill_r,
+                             (hov || active) ? mix_argb(c_panel, ncol, active ? 0.22 : 0.16) : mod_idle_fill,
+                             (hov || active) ? 0.86 : 0.58, 1,
+                             bstyle, (hov || active),
+                             (hov || active) ? ncol : inact_col_a,
+                             (hov || active) ? bar_col_b : inact_col_b,
+                             (hov || active) ? 0.90 : 0.38, true);
+    draw_text_vcentered(px, bar_w, MODERNWM_HUD_HEIGHT,
+                        l.nl_x + l.nl_w / 2, ico_cy, l.nl_lbl, 1,
+                        ncol, 0.96, false, true, true, true, true);
+  }
+  if (l.notif_w > 0) {
+    bool hov = (server->hud_hover_action == MODERNWM_HUD_ACT_NOTIFICATIONS);
+    bool highlight = server->notify_dnd || server->notify_unread_count > 0;
+    uint32_t fcol = server->notify_dnd ? c_sec : (server->notify_unread_count > 0 ? c_accent : c_muted);
+    draw_styled_rounded_rect(px, bar_w, MODERNWM_HUD_HEIGHT,
+                             l.notif_x, sy_pill, l.notif_w, 24, pill_r,
+                             (hov || highlight) ? mix_argb(c_panel, fcol, 0.20) : mod_idle_fill,
+                             (hov || highlight) ? 0.86 : 0.58, 1,
+                             bstyle, (hov || highlight),
+                             (hov || highlight) ? fcol : inact_col_a,
+                             (hov || highlight) ? bar_col_b : inact_col_b,
+                             (hov || highlight) ? 0.90 : 0.38, true);
+    draw_text_vcentered(px, bar_w, MODERNWM_HUD_HEIGHT,
+                        l.notif_x + l.notif_w / 2, ico_cy, l.notif_lbl, 1,
+                        fcol, 0.96, false, true, true, true, true);
   }
   if (l.clock_w > 0) {
     bool hov = (server->hud_hover_action == MODERNWM_HUD_ACT_CLOCK || server->clock_popup_pinned);
@@ -3011,6 +3106,18 @@ bool modernwm_hud_hit_test(struct modernwm_server *server, int out_w, int out_h,
   }
   if (l.media_w > 0 && lx >= l.media_x && lx <= l.media_x + l.media_w) {
     *out_action = MODERNWM_HUD_ACT_MEDIA;
+    return true;
+  }
+  if (l.xkb_w > 0 && lx >= l.xkb_x && lx <= l.xkb_x + l.xkb_w) {
+    *out_action = MODERNWM_HUD_ACT_XKB;
+    return true;
+  }
+  if (l.nl_w > 0 && lx >= l.nl_x && lx <= l.nl_x + l.nl_w) {
+    *out_action = MODERNWM_HUD_ACT_NIGHT_LIGHT;
+    return true;
+  }
+  if (l.notif_w > 0 && lx >= l.notif_x && lx <= l.notif_x + l.notif_w) {
+    *out_action = MODERNWM_HUD_ACT_NOTIFICATIONS;
     return true;
   }
   if (l.clock_w > 0 && lx >= l.clock_x && lx <= l.clock_x + l.clock_w) {
