@@ -3,7 +3,7 @@ Version:        0.1.0
 Release:        1%{?dist}
 Summary:        ModernWM (Modern Window Manager) — Native wlroots Wayland tiling compositor with built-in wallpaper engine
 License:        MIT
-URL:            https://github.com/nicolascafaldo/ModernWM
+URL:            https://github.com/nicolascafaldo/MWM
 Source0:        %{name}-%{version}.tar.gz
 
 # Native C23 wlroots-0.20 compositor validated on Fedora 44 and Fedora 45 (Kernel >= 7.1.0; 7.3.11 / 7.4-ready)
@@ -44,7 +44,7 @@ Requires:       xkeyboard-config
 Requires:       pixman
 Requires:       mesa-dri-drivers
 Requires:       mesa-libEGL
-Requires:       mesa-libGLES
+Requires:       libglvnd-gles
 Requires:       vulkan-loader
 Requires:       lcms2
 Requires:       pango
@@ -71,26 +71,19 @@ Requires:       xdg-user-dirs
 Requires:       xdg-utils
 Requires:       desktop-file-utils
 Recommends:     mesa-vulkan-drivers
-Recommends:     modernwm-launcher = %{version}-%{release}
 Recommends:     mwm-menu = %{version}-%{release}
 Recommends:     mwm-config-cli = %{version}-%{release}
 
 %description
 ModernWM (modernwm-main v0.1.0) is a foundation-free native C23 Wayland compositor
 (wlroots 0.20) targeted at Fedora 44 / 45 featuring a built-in wallpaper engine and
-image loader (PNG/JPEG/BMP/PNM), numbered workspaces with zero-dependency Linux
-namespaces + Landlock LSM sandboxing (msandbox), 7 autotiling layouts, chromatic
-borders, localized backdrop blur, POSIX regex per-app window rules, built-in idle
-locking with native PAM locker (mlock), native Wayland/sd-bus notifications
-(mnotify), native screencopy screenshots (mshot), native data-control clipboard
-history (mclip), and native sysfs backlight & D-Bus MPRIS media controls.
-
-%package -n modernwm-launcher
-Summary:        ModernWM Launcher — CLI fuzzy application launcher for ModernWM (v0.1.0)
-
-%description -n modernwm-launcher
-Zero-dependency C23 fuzzy application launcher scanning XDG .desktop entries
-and $PATH executables with interactive raw-termios UI and one-shot CLI mode.
+image loader (PNG/JPEG/BMP/PNM), built-in graphical application launcher, numbered
+workspaces with zero-dependency Linux namespaces + Landlock LSM sandboxing (msandbox),
+7 autotiling layouts, chromatic borders, localized backdrop blur, POSIX regex per-app
+window rules, built-in idle/DPMS/Night Light lifecycle with native PAM locker (mlock),
+native Wayland/sd-bus notifications & DND (mnotify), native screencopy screenshots
+(mshot), native data-control clipboard history (mclip), XDG trash tool (mtrash),
+unified Polkit + Secret Service suite (waykey), and native sysfs backlight & MPRIS controls.
 
 %package -n mwm-menu
 Summary:        mmenu — Wayland layer-shell system menu for ModernWM (v0.1.0)
@@ -100,7 +93,7 @@ Requires:       cairo
 
 %description -n mwm-menu
 Lightweight Wayland layer-shell overlay system menu for ModernWM supporting
-workspace switching, layout cycling, ModernWM Launcher, and ModernWM Configuration.
+workspace switching, layout cycling, power actions, and ModernWM Configuration.
 
 %package -n mwm-config-cli
 Summary:        ModernWM Configuration — Native Wayland GUI configurator (v0.1.0)
@@ -132,6 +125,7 @@ make install DESTDIR=%{buildroot} PREFIX=%{_prefix} PAM_DIR=%{_libdir}/security
 %{_bindir}/mnotify
 %{_bindir}/mshot
 %{_bindir}/mclip
+%{_bindir}/mtrash
 %{_bindir}/msandbox
 %{_bindir}/waykeyd
 %{_bindir}/waykey
@@ -140,8 +134,10 @@ make install DESTDIR=%{buildroot} PREFIX=%{_prefix} PAM_DIR=%{_libdir}/security
 %dir %{_datadir}/modernwm
 %{_datadir}/modernwm/LICENSE
 %{_datadir}/modernwm/waykey-policy.json
+%{_datadir}/modernwm/install-manifest
 %{_datadir}/modernwm/wallpapers/
 %{_datadir}/applications/modernwm.desktop
+%{_datadir}/applications/mlock.desktop
 %{_datadir}/wayland-sessions/modernwm.desktop
 %{_datadir}/xdg-desktop-portal/modernwm-portals.conf
 %{_prefix}/lib/systemd/user/modernwm-session.target
@@ -155,19 +151,7 @@ update-desktop-database -q %{_datadir}/applications >/dev/null 2>&1 || :
 # NOTE: /etc/pam.d is owned by other packages / authselect, so this package does not
 # edit it. To enable auto-unlock wire pam_waykey.so via an authselect custom profile.
 if command -v restorecon >/dev/null 2>&1; then
-  restorecon -RF %{_bindir}/modernwm* %{_bindir}/mlock %{_bindir}/mnotify %{_bindir}/mshot %{_bindir}/mclip %{_bindir}/msandbox %{_bindir}/waykeyd %{_bindir}/waykey %{_libdir}/security/pam_waykey.so /etc/pam.d/mlock /etc/pam.d/gdm-password /etc/pam.d/sddm /etc/pam.d/login /etc/pam.d/greetd /etc/pam.d/passwd %{_datadir}/modernwm %{_datadir}/wayland-sessions/modernwm.desktop %{_datadir}/xdg-desktop-portal/modernwm-portals.conf %{_datadir}/fonts/modernwm %{_prefix}/lib/systemd/user/modernwm-session.target >/dev/null 2>&1 || :
-fi
-
-%preun
-if [ "$1" -eq 0 ]; then
-  for pam_file in /etc/pam.d/gdm-password /etc/pam.d/sddm /etc/pam.d/login /etc/pam.d/greetd /etc/pam.d/passwd; do
-    if [ -f "$pam_file" ] && grep -q 'pam_waykey\.so' "$pam_file" 2>/dev/null; then
-      sed -i '/pam_waykey\.so/d' "$pam_file" || :
-      if command -v restorecon >/dev/null 2>&1; then
-        restorecon -F "$pam_file" >/dev/null 2>&1 || :
-      fi
-    fi
-  done
+  restorecon -RF %{_bindir}/modernwm* %{_bindir}/mlock %{_bindir}/mnotify %{_bindir}/mshot %{_bindir}/mclip %{_bindir}/mtrash %{_bindir}/msandbox %{_bindir}/waykeyd %{_bindir}/waykey %{_libdir}/security/pam_waykey.so /etc/pam.d/mlock %{_datadir}/modernwm %{_datadir}/applications/modernwm.desktop %{_datadir}/applications/mlock.desktop %{_datadir}/wayland-sessions/modernwm.desktop %{_datadir}/xdg-desktop-portal/modernwm-portals.conf %{_datadir}/fonts/modernwm %{_prefix}/lib/systemd/user/modernwm-session.target >/dev/null 2>&1 || :
 fi
 
 %post -n mwm-menu
@@ -179,9 +163,6 @@ fi
 if command -v restorecon >/dev/null 2>&1; then
   restorecon -F %{_bindir}/mwm-config-cli >/dev/null 2>&1 || :
 fi
-
-%files -n modernwm-launcher
-%{_bindir}/modernwm-launcher
 
 %files -n mwm-menu
 %{_bindir}/mmenu

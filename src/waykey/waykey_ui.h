@@ -50,7 +50,6 @@ void waykey_ui_close(WaykeyUi *ui);
 void waykey_ui_set_prompt(WaykeyUi *ui, const char *prompt_label, bool echo_input, bool waiting_input);
 void waykey_ui_set_info(WaykeyUi *ui, const char *info_msg);
 void waykey_ui_set_error(WaykeyUi *ui, const char *err_msg);
-void waykey_ui_set_verifying(WaykeyUi *ui, bool verifying);
 
 /* Event loop integration (non-blocking). */
 int waykey_ui_get_fd(const WaykeyUi *ui);

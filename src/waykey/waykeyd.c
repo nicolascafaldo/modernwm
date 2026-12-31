@@ -102,7 +102,6 @@ typedef struct {
   int selected_identity;
 
   /* Keyring prompt fields */
-  uint64_t prompt_id;
   char prompt_path[96];
   char owner[128]; /* D-Bus unique sender that created the prompt (F6) */
   char requester_info[256];

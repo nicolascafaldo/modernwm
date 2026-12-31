@@ -669,23 +669,10 @@ static int terminal_exec_prefix(const char *term, char **argv, int idx, int max)
 /* (IPC exec strings are built argv-style by build_ipc_exec_cmd(); the old
  * string-prefix helper interpolated $TERMINAL unquoted and is gone.) */
 
-static void spawn_in_terminal(char *const inner_argv[]) {
-  const char *term = detect_terminal();
-  char *argv[16];
-  int idx = 0;
-  argv[idx++] = (char *)term;
-  idx = terminal_exec_prefix(term, argv, idx, 14);
-  for (int i = 0; inner_argv[i] && idx < 15; i++) {
-    argv[idx++] = inner_argv[i];
-  }
-  argv[idx] = NULL;
-  spawn_argv(argv);
-}
-
 /* mmenu only runs attached to this compositor (layer-shell), so there is no
  * standalone mode: a failed IPC exec must not silently exec outside the
  * active workspace sandbox. Direct exec is allowed only on explicit opt-in
- * via MODERNWM_ALLOW_UNSANDBOXED_LAUNCH=1 (same override as the launcher). */
+ * via MODERNWM_ALLOW_UNSANDBOXED_LAUNCH=1. */
 static bool unsandboxed_launch_allowed(void) {
   const char *ov = getenv("MODERNWM_ALLOW_UNSANDBOXED_LAUNCH");
   return ov && strcmp(ov, "1") == 0;
@@ -721,11 +708,9 @@ static void execute_zone(MmenuApp *app, const MmenuZone *z) {
   switch (z->kind) {
   case MMENU_ACT_CLOSE:
     break;
-  case MMENU_ACT_LAUNCHER: {
-    char *const inner[] = {"modernwm-launcher", NULL};
-    spawn_in_terminal(inner);
+  case MMENU_ACT_LAUNCHER:
+    mwm_ipc_send_request("toggle_launcher", NULL, 0);
     break;
-  }
   case MMENU_ACT_TERMINAL: {
     const char *term = detect_terminal();
     char *const fb[] = {(char *)term, NULL};
@@ -1089,7 +1074,7 @@ static void render_mmenu(MmenuApp *app) {
       {"TERMINAL", "Wayland Shell / Tmux", MMENU_ACT_TERMINAL},
       {"WEB BROWSER", "Default Browser", MMENU_ACT_BROWSER},
       {"FILE MANAGER", "Browse Home & Shortcuts", MMENU_ACT_FILES},
-      {"MODERNWM CONFIG", "mwm-config-cli Studio", MMENU_ACT_CONFIG},
+      {"MODERNWM CONFIG", "ModernWM Configuration GUI", MMENU_ACT_CONFIG},
   };
 
   for (int i = 0; i < 5; i++) {

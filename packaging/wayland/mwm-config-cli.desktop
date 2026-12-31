@@ -1,9 +1,9 @@
 [Desktop Entry]
 Name=ModernWM Configuration
 GenericName=ModernWM Configuration Editor
-Comment=Native Wayland & CLI configuration utility (mwm-config-cli) for ModernWM
+Comment=Native Wayland configuration GUI (mwm-config-cli) for ModernWM
 Exec=mwm-config-cli
-TryExec=/usr/bin/mwm-config-cli
+TryExec=mwm-config-cli
 Type=Application
 Terminal=false
 Categories=Settings;System;

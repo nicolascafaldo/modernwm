@@ -46,8 +46,6 @@
 #define MODERNWM_HUD_HEIGHT 38
 #define MODERNWM_HUD_MARGIN_X 10
 #define MODERNWM_HUD_MARGIN_Y 8
-#define MODERNWM_HUD_RADIUS 10
-#define MODERNWM_HUD_RESERVED_H (MODERNWM_HUD_HEIGHT + MODERNWM_HUD_MARGIN_Y + 4)
 #define MODERNWM_LAUNCHER_W 576
 #define MODERNWM_LAUNCHER_H 456
 
@@ -437,7 +435,6 @@ struct modernwm_keyboard {
 struct modernwm_switch {
   struct wl_list link;
   struct modernwm_server *server;
-  struct wlr_switch *wlr_switch;
 
   struct wl_listener toggle;
   struct wl_listener destroy;
@@ -466,7 +463,6 @@ struct modernwm_server {
   struct wlr_scene *scene;
   struct wlr_scene_output_layout *scene_layout;
   struct wlr_output_layout *output_layout;
-  struct wlr_xdg_output_manager_v1 *xdg_output_mgr;
   struct wlr_output_manager_v1 *output_manager;
   struct wl_listener output_mgr_apply;
   struct wl_listener output_mgr_test;
@@ -583,8 +579,6 @@ struct modernwm_server {
   int win_fx_last_w;
   int win_fx_last_h;
   struct wlr_box last_backdrop_box;
-  long long last_anim_ms;
-  long long last_win_fx_render_ms;
   long long last_polkit_poll_ms;
   long long last_gpu_sysfs_ms;
   long long last_bright_notify_ms;
@@ -601,7 +595,6 @@ struct modernwm_server {
   /* Commit-synchronized layout transaction (eliminates window spawn/close tearing) */
   bool layout_tx_active;
   long long layout_tx_start_ms;
-  long long layout_tx_deadline_ms;
   struct wl_event_source *layout_tx_timer;
 
   struct modernwm_tile_rect visible_tiles[64];
@@ -622,7 +615,6 @@ struct modernwm_server {
   struct wl_listener new_layer_surface;
   struct wl_list layer_surfaces;
   struct modernwm_layer_surface *focused_layer;
-  bool external_mbar_mapped;
 #ifdef MODERNWM_HAS_XWAYLAND
   struct wlr_xwayland *xwayland;
   struct wl_listener xwayland_ready;
@@ -686,7 +678,6 @@ struct modernwm_server {
   struct wl_listener cursor_hold_begin;
   struct wl_listener cursor_hold_end;
   bool gesture_swipe_active;
-  uint32_t gesture_swipe_fingers;
   double gesture_swipe_dx;
   double gesture_swipe_dy;
 
@@ -742,7 +733,6 @@ struct modernwm_server {
   struct wl_event_source *usr2_event;
   struct wl_event_source *sigint_event;
   struct wl_event_source *sigterm_event;
-  uint64_t tick;
 
   /* Workspaces & Sandbox Isolation */
   struct modernwm_workspace workspaces[MODERNWM_MAX_WORKSPACES];

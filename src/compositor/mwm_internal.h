@@ -268,8 +268,8 @@ void spawn_exec_argv(const char *path, char *const argv[]);
 pid_t spawn_exec_argv_tracked(const char *path, char *const argv[]);
 void spawn_default_terminal(struct modernwm_server *server);
 void spawn_default_terminal_ws(struct modernwm_server *server);
-void launch_config_tui(void);
-void launch_network_applet(bool prefer_tui);
+void launch_config_app(void);
+void launch_network_applet(void);
 void launch_bluetooth_applet(void);
 void launch_audio_mixer(void);
 void launch_system_monitor(void);
@@ -439,7 +439,7 @@ void mwm_set_all_outputs_dpms(struct modernwm_server *server, bool power_on);
 void server_output_power_set_mode(struct wl_listener *listener, void *data);
 #endif
 void mwm_night_light_update(struct modernwm_server *server, bool force);
-bool mwm_system_power_action(struct modernwm_server *server, const char *action);
+bool mwm_system_power_action(const char *action);
 void mwm_toggle_notify_history(void);
 void mwm_toggle_notify_dnd(struct modernwm_server *server);
 

@@ -363,3 +363,7 @@ These live in `src/compositor/` which this audit explicitly scopes out (covered 
 - Keep `mlock.desktop` NoDisplay so it is not a menu app but is referenceable by session managers/scripts.
 - Document that automatic screen lock requires this compositor-side hook; without it, stepping away leaves the desktop unlocked.
 
+
+---
+
+> **Historical Audit Snapshot Note:** `src/mbar/` and `src/launcher/` have since been removed, and **FS-10** (idle-to-lock / DPMS / suspend lifecycle) has been implemented in `src/compositor/mwm_tiling.c` and `src/compositor/mwm_output.c`.

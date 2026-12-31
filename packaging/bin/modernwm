@@ -13,7 +13,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # binary is the single entrypoint and single source of truth for session env.
 # Shell wrappers must not duplicate env logic (audit FS-03).
 
-TMP_RUNTIME_DIR=""
 
 
 # Installed-system detection (F9): when this launcher runs from a system
@@ -88,10 +87,6 @@ while [ $# -gt 0 ]; do
       MODE="wallpaper"
       WP_ARGS=(--wallpaper-color "${2:?Missing hex color or 'none' for --wallpaper-color}")
       shift 2
-      ;;
-    --launcher)
-      MODE="launcher"
-      shift
       ;;
     --menu)
       MODE="menu"
@@ -222,7 +217,6 @@ Options:
       --wallpaper-mode MODE    Change built-in wallpaper scaling mode
       --wallpaper-color HEX    Set wallpaper solid/letterbox hex color (or 'none')
       --config             Open ModernWM Configuration Wayland GUI (mwm-config-cli)
-      --launcher           Open CLI Application Launcher (modernwm-launcher)
       --menu               Launch standalone Wayland system menu (mmenu)
       --lock               Lock the current Wayland session (mlock)
       --notify [ARGS]      Run native Wayland notification daemon or --send CLI (mnotify)
@@ -240,8 +234,11 @@ Keybinds inside ModernWM compositor:
   Alt+Return             Spawn terminal (foot / alacritty / ptyxis / kitty)
   Alt+W                  Launch default Wayland browser
   Alt+E                  Launch file manager
-  Alt+D                  Open Application Launcher (modernwm-launcher / built-in)
+  Alt+D                  Open Built-In Application Launcher
   Alt+M                  Toggle System Menu (mmenu)
+  Alt+N                  Toggle Notification Center (mnotify)
+  Super+L                Lock session (mlock)
+  Super+Space            Cycle XKB keyboard layout
   Alt+T                  Launch ModernWM Configuration (mwm-config-cli)
   Alt+K / Alt+Shift+K    Close active window cleanly / SIGKILL active window
   Alt+G                  Cycle Autotiler layout (Dwindle / Fibonacci / Master / Centered-Master / Columns / Monocle / Float)
@@ -287,15 +284,20 @@ bootstrap_config_if_missing() {
     cat > "$CONFIG_DIR/modernwm.config" <<EOF
 # ~/.config/modernwm/modernwm.config
 [wallpaper]
-path = "$default_wp"
+# Built-in wallpaper setter: path to PNG/JPEG/BMP/PNM image, or blank for themed gradient
+path = "/usr/share/modernwm/wallpapers/alpine-dusk.png"
+# Scaling mode: fill | fit | stretch | center | tile | solid
 mode = "fill"
+# Optional solid/letterbox hex color (blank inherits palette void_bg)
 color = ""
 
 [workspaces]
 count = 5
 
 [renderer]
+# Backend: auto | gles2 | vulkan | pixman
 backend = "auto"
+# icc_profile = "~/.local/share/icc/display.icc"
 
 [decoration]
 rounding = 10
@@ -303,14 +305,15 @@ blur = true
 blur_size = 10
 blur_passes = 2
 border_size = 2
-border_angle = 45
 border_style = "chromatic-ring"
+border_angle = 45
 border_color_a = ""
 border_color_b = ""
+border_inactive_color = ""
 active_opacity = 0.96
 dim_inactive = true
 shadow = true
-rule = "match=/^(foot|alacritty|kitty|wezterm|ghostty|ptyxis|konsole|gnome-terminal|xterm)\$/i; blur=on; glassmorph=on; opacity=0.80; rounding=10; border=inherit; shadow=on"
+rule = "match=/^(foot|alacritty|kitty|wezterm|ghostty|ptyxis|konsole|gnome-terminal|xterm)$/i; blur=on; glassmorph=on; opacity=0.80; rounding=10; border=inherit; shadow=on"
 
 [tiling]
 enabled = true
@@ -337,24 +340,67 @@ show_battery = false
 show_network = false
 show_bluetooth = false
 show_volume = false
-show_media = false
+show_media = true
+show_notifications = true
+show_night_light = true
+show_xkb = true
 
 [menu]
+# System menu: mmenu (layer-shell system menu), launcher, terminal, or custom command
 command = "mmenu"
-
-[idle]
-lock_timeout = 600
 
 [session]
 polkit_agent = "auto"
 secret_service = "auto"
 keyring_lock_with_mlock = true
 
+[input]
+kb_layout = "us"
+kb_variant = ""
+kb_options = ""
+repeat_rate = 30
+repeat_delay = 250
+natural_scroll = false
+tap_to_click = true
+accel_profile = "adaptive"
+accel_speed = 0.0
+swipe_3finger_h = "workspace"
+swipe_3finger_up = "launcher"
+swipe_3finger_down = "close_overlays"
+
+[night_light]
+mode = "off"
+temperature = 4000
+start_time = "21:00"
+end_time = "06:30"
+
+[idle]
+# Multi-stage idle lifecycle in seconds (0 disables stage)
+dim_timeout = 0
+lock_timeout = 600
+dpms_timeout = 0
+suspend_timeout = 0
+lock_before_suspend = true
+respect_inhibitors = true
+lock_on_lid_close = true
+lock_command = "mlock"
+
+[lock]
+# Native mlock appearance (blank wallpaper inherits desktop wallpaper)
+wallpaper = ""
+blur_radius = 6
+dim_opacity = 0.58
+show_clock = true
+clock_24h = true
+show_date = true
+show_user = true
+
 [sandbox]
-net = false
-gpu = false
-audio = false
-clipboard = "isolated"
+# Workspace sandbox defaults: off | balanced | strict
+default_mode = "off"
+network = true
+gpu = true
+audio = true
 
 [keybinds]
 terminal = "Alt+Return"
@@ -366,8 +412,11 @@ config_tui = "Alt+T"
 kill_active = "Alt+K"
 cycle_layout = "Alt+G"
 toggle_floating = "Alt+V"
-toggle_sandbox = "Alt+Shift+S"
 fullscreen = "Alt+F"
+lock_screen = "Super+L"
+toggle_sandbox = "Alt+Shift+S"
+switch_layout = "Super+Space"
+notify_history = "Alt+N"
 reload_config = "Alt+R"
 exit_compositor = "Alt+Shift+Escape"
 EOF
@@ -510,8 +559,6 @@ if [ "$MODE" = "config" ]; then
   run_helper_bin mwm-config-cli
 elif [ "$MODE" = "wallpaper" ]; then
   run_helper_bin mwm-config-cli "${WP_ARGS[@]}"
-elif [ "$MODE" = "launcher" ]; then
-  run_helper_bin modernwm-launcher
 elif [ "$MODE" = "menu" ]; then
   run_helper_bin mmenu
 elif [ "$MODE" = "lock" ]; then

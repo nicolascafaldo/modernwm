@@ -204,7 +204,7 @@ static bool handle_compositor_keybinding(struct modernwm_server *server,
   }
   if (matches_keybind_spec(modifiers, sym, &server->kb_config_tui)) {
     close_overlays(server);
-    launch_config_tui();
+    launch_config_app();
     return true;
   }
   if (matches_keybind_spec(modifiers, sym, &server->kb_system_menu)) {
@@ -912,7 +912,6 @@ static void attach_input_device(struct modernwm_server *server,
         struct modernwm_switch *sw = calloc(1, sizeof(*sw));
         if (sw) {
           sw->server = server;
-          sw->wlr_switch = wlr_sw;
           sw->toggle.notify = switch_handle_toggle;
           wl_signal_add(&wlr_sw->events.toggle, &sw->toggle);
           sw->destroy.notify = switch_handle_destroy;
@@ -1103,7 +1102,7 @@ void server_drm_lease_request(struct wl_listener *listener, void *data) {
 }
 #endif
 
-/* ---------------- Pointer & Orbital Mouse Interactions ---------------- */
+/* ---------------- Pointer & Mouse Interactions ---------------- */
 
 void process_cursor_motion(struct modernwm_server *server, uint32_t time) {
   if (server->session_locked) {
@@ -1241,7 +1240,7 @@ void process_cursor_motion(struct modernwm_server *server, uint32_t time) {
   bool above_hud_layer = (surface && layer &&
                           (layer_idx == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY ||
                            layer_idx == ZWLR_LAYER_SHELL_V1_LAYER_TOP));
-  bool show_hud = server->status_bar_enabled && !server->external_mbar_mapped &&
+  bool show_hud = server->status_bar_enabled &&
                   !server->monocle_fullscreen;
 
   if (!has_client_drag && !above_hud_layer && show_hud && server->drag_mode == MODERNWM_DRAG_NONE) {
@@ -1388,7 +1387,7 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
   double local_cx = server->cursor->x - out_box.x;
   double local_cy = server->cursor->y - out_box.y;
 
-  /* Overlay / Top layer surfaces (e.g. mbar, slurp, notifications) handle pointer clicks first */
+  /* Overlay / Top layer surfaces (e.g. mmenu, mshot, notifications) handle pointer clicks first */
   double lyr_sx = 0.0, lyr_sy = 0.0;
   struct wlr_surface *lyr_surf = NULL;
   struct modernwm_window *hit_window = NULL;
@@ -1437,9 +1436,8 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
     return;
   }
 
-  /* Clicks in built-in HUD (unless external mbar owns the bar) */
-  bool show_hud = server->status_bar_enabled && !server->external_mbar_mapped &&
-                  !server->monocle_fullscreen;
+  /* Clicks in built-in HUD */
+  bool show_hud = server->status_bar_enabled && !server->monocle_fullscreen;
   if (show_hud && (event->button == BTN_LEFT || event->button == BTN_RIGHT ||
                    event->button == BTN_MIDDLE)) {
     enum modernwm_hud_action hud_act = MODERNWM_HUD_ACT_NONE;
@@ -1454,7 +1452,7 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
       if (event->button == BTN_RIGHT) {
         switch (hud_act) {
           case MODERNWM_HUD_ACT_NETWORK:
-            launch_network_applet(true);
+            launch_network_applet();
             break;
           case MODERNWM_HUD_ACT_BLUETOOTH:
             launch_bluetooth_applet();
@@ -1514,7 +1512,7 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
           launch_gpu_monitor();
           break;
         case MODERNWM_HUD_ACT_NETWORK:
-          launch_network_applet(false);
+          launch_network_applet();
           break;
         case MODERNWM_HUD_ACT_BLUETOOTH:
           launch_bluetooth_applet();
@@ -1543,8 +1541,8 @@ void server_cursor_button(struct wl_listener *listener, void *data) {
         case MODERNWM_HUD_ACT_XKB:
           mwm_cycle_xkb_layout(server);
           break;
-        case MODERNWM_HUD_ACT_TUI:
-          launch_config_tui();
+        case MODERNWM_HUD_ACT_CONFIG:
+          launch_config_app();
           break;
         case MODERNWM_HUD_ACT_CLOCK:
           server->clock_popup_pinned = !server->clock_popup_pinned;
@@ -1638,8 +1636,7 @@ void server_cursor_axis(struct wl_listener *listener, void *data) {
   struct wlr_box out_box = {0};
   get_primary_output_box(server, &out_box, NULL);
 
-  if (server->status_bar_enabled && !server->external_mbar_mapped &&
-      !server->monocle_fullscreen) {
+  if (server->status_bar_enabled && !server->monocle_fullscreen) {
     enum modernwm_hud_action hud_act = MODERNWM_HUD_ACT_NONE;
     int hud_ws = -1;
     if (modernwm_hud_hit_test(server, out_box.width, out_box.height,
@@ -1895,7 +1892,6 @@ void server_cursor_swipe_begin(struct wl_listener *listener, void *data) {
 
   if (server->input_touchpad_gestures && !server->session_locked && event->fingers == 3) {
     server->gesture_swipe_active = true;
-    server->gesture_swipe_fingers = event->fingers;
     server->gesture_swipe_dx = 0.0;
     server->gesture_swipe_dy = 0.0;
     return;

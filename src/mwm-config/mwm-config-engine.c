@@ -640,7 +640,7 @@ static bool preserve_key_section(const ModernwmConfigState *s, const char *sec, 
 static bool is_known_section(const char *sec) {
   static const char *known[] = {
     "wallpaper","workspaces","renderer","decoration","outputs","includes","palette",
-    "tiling","status_bar","menu","stable_black_hole","idle","input","night_light",
+    "tiling","status_bar","menu","idle","input","night_light",
     "lock","lock_screen","mlock","session","sandbox","keybinds","apps","default_apps",
   };
   for (size_t i = 0; i < sizeof(known)/sizeof(known[0]); i++)
@@ -715,7 +715,7 @@ static bool load_config(ModernwmConfigState *s) {
       } else if (strcmp(key, "mode") == 0 || strcmp(key, "scale") == 0) {
         safe_copy(s->wallpaper_mode, sizeof(s->wallpaper_mode),
                   modernwm_wallpaper_mode_str(modernwm_parse_wallpaper_mode(val)));
-      } else if (strcmp(key, "color") == 0 || strcmp(key, "bg") == 0 || strcmp(key, "background") == 0) {
+      } else if (strcmp(key, "color") == 0 || strcmp(key, "bg_color") == 0 || strcmp(key, "bg") == 0 || strcmp(key, "background") == 0) {
         mwm_cfg_normalize_hex_opt(val, s->wallpaper_color, sizeof(s->wallpaper_color), true);
       } else {
         preserve_key(s, "wallpaper", trim_inplace(raw));   /* no known match -> preserve verbatim */
@@ -907,7 +907,7 @@ static bool load_config(ModernwmConfigState *s) {
       else if (strcmp(key, "show_night_light") == 0) s->show_night_light = parse_bool(val, true);
       else if (strcmp(key, "show_xkb") == 0) s->show_xkb = parse_bool(val, true);
       else preserve_key(s, "status_bar", trim_inplace(raw));   /* no known match -> preserve verbatim */
-    } else if (strcmp(sec, "menu") == 0 || strcmp(sec, "stable_black_hole") == 0) {
+    } else if (strcmp(sec, "menu") == 0) {
       if (strcmp(key, "command") == 0 || strcmp(key, "menu_command") == 0 ||
           strcmp(key, "menu_cmd") == 0 || strcmp(key, "menu_mode") == 0) {
         const char *mval = (!val[0] || strcasecmp(val, "xp-tray") == 0 ||
@@ -1240,11 +1240,6 @@ static void write_full_config(FILE *fp, const ModernwmConfigState *s) {
   kv_quoted(fp, "command", s->menu_command[0] ? s->menu_command : "mmenu");
   preserve_key_section(s, "menu", fp);   /* known first, then unknown inside section */
   fprintf(fp, "\n");
-  if (has_preserved_key_section(s, "stable_black_hole")) {   /* alias section keeps its own unknown keys */
-    fprintf(fp, "[stable_black_hole]\n");
-    preserve_key_section(s, "stable_black_hole", fp);
-    fprintf(fp, "\n");
-  }
 
   fprintf(fp, "[idle]\n");
   fprintf(fp, "dim_timeout = %d\n", clamp_i(s->idle_dim_timeout, 0, 86400));
@@ -1603,10 +1598,6 @@ bool mwm_cfg_load_config(ModernwmConfigState *s, const char *config_path) {
   return load_config(s);
 }
 
-void mwm_cfg_write_full_config(FILE *fp, const ModernwmConfigState *s) {
-  write_full_config(fp, s);
-}
-
 bool mwm_cfg_save_and_reload(const ModernwmConfigState *s, const char *config_dir,
                          const char *config_path, bool *reloaded_flag,
                          char *status, size_t status_cap) {
@@ -1629,80 +1620,6 @@ bool mwm_cfg_save_and_reload(const ModernwmConfigState *s, const char *config_di
     }
   }
   return true;   /* save succeeded */
-}
-
-static size_t utf8_decode_cp(const char *s, uint32_t *out_cp) {
-  const unsigned char *u = (const unsigned char *)s;
-  if (!u || !u[0]) { *out_cp = 0; return 0; }
-  if (u[0] < 0x80u) { *out_cp = u[0]; return 1; }
-  if ((u[0] & 0xE0u) == 0xC0u && (u[1] & 0xC0u) == 0x80u) {
-    *out_cp = ((uint32_t)(u[0] & 0x1Fu) << 6) | (uint32_t)(u[1] & 0x3Fu);
-    return 2;
-  }
-  if ((u[0] & 0xF0u) == 0xE0u && (u[1] & 0xC0u) == 0x80u && (u[2] & 0xC0u) == 0x80u) {
-    *out_cp = ((uint32_t)(u[0] & 0x0Fu) << 12) | ((uint32_t)(u[1] & 0x3Fu) << 6) |
-              (uint32_t)(u[2] & 0x3Fu);
-    return 3;
-  }
-  if ((u[0] & 0xF8u) == 0xF0u && (u[1] & 0xC0u) == 0x80u &&
-      (u[2] & 0xC0u) == 0x80u && (u[3] & 0xC0u) == 0x80u) {
-    *out_cp = ((uint32_t)(u[0] & 0x07u) << 18) | ((uint32_t)(u[1] & 0x3Fu) << 12) |
-              ((uint32_t)(u[2] & 0x3Fu) << 6) | (uint32_t)(u[3] & 0x3Fu);
-    return 4;
-  }
-  *out_cp = 0xFFFDu;
-  return 1;
-}
-
-static int utf8_cp_width(uint32_t cp) {
-  if (cp == 0) return 0;
-  if ((cp >= 0x0300u && cp <= 0x036Fu) ||
-      (cp >= 0x1AB0u && cp <= 0x1AFFu) ||
-      (cp >= 0x1DC0u && cp <= 0x1DFFu) ||
-      (cp >= 0x20D0u && cp <= 0x20FFu) ||
-      (cp >= 0xFE00u && cp <= 0xFE0Fu) ||
-      cp == 0x200Du || cp == 0x200Bu || cp == 0x200Cu) {
-    return 0;
-  }
-  if ((cp >= 0x1F300u && cp <= 0x1FAFFu) ||
-      (cp >= 0x231Au && cp <= 0x231Bu) ||
-      (cp >= 0x23E9u && cp <= 0x23F3u) ||
-      (cp >= 0x23F8u && cp <= 0x23FAu) ||
-      cp == 0x2600u || cp == 0x2601u || cp == 0x2614u || cp == 0x2615u ||
-      cp == 0x26A1u || cp == 0x2699u || cp == 0x2B50u || cp == 0x2B55u ||
-      (cp >= 0x2700u && cp <= 0x27BFu && cp != 0x2713u && cp != 0x2715u) ||
-      (cp >= 0x1100u && cp <= 0x115Fu) ||
-      (cp >= 0x2E80u && cp <= 0xA4CFu) ||
-      (cp >= 0xAC00u && cp <= 0xD7A3u) ||
-      (cp >= 0xF900u && cp <= 0xFAFFu) ||
-      (cp >= 0xFE10u && cp <= 0xFE19u) ||
-      (cp >= 0xFE30u && cp <= 0xFE6Fu) ||
-      (cp >= 0xFF00u && cp <= 0xFF60u)) {
-    return 2;
-  }
-  return 1;
-}
-
-static int utf8_char_count(const char *s) {
-  if (!s) return 0;
-  int w = 0;
-  size_t i = 0;
-  while (s[i]) {
-    uint32_t cp = 0;
-    size_t clen = utf8_decode_cp(s + i, &cp);
-    if (clen == 0) break;
-    w += utf8_cp_width(cp);
-    i += clen;
-  }
-  return w;
-}
-
-size_t mwm_cfg_utf8_decode_cp(const char *s, uint32_t *out_cp) {
-  return utf8_decode_cp(s, out_cp);
-}
-
-int mwm_cfg_utf8_char_count(const char *s) {
-  return utf8_char_count(s);
 }
 
 int mwm_cfg_handle_wallpaper_cli(int argc, char **argv) {

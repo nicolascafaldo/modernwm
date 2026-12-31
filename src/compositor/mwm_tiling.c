@@ -123,7 +123,7 @@ static bool rule_matches_window(const struct modernwm_window *window,
                  ci_contains(app_id, "kitty") || ci_contains(app_id, "ptyxis"))) {
     kind_tag = "terminal";
   } else if (app_id && (ci_contains(app_id, "wofi") || ci_contains(app_id, "fuzzel") ||
-                        ci_contains(app_id, "rofi") || ci_contains(app_id, "modernwm-launcher"))) {
+                        ci_contains(app_id, "rofi"))) {
     kind_tag = "launcher";
   }
 
@@ -304,7 +304,7 @@ void get_usable_work_area(struct modernwm_server *server,
   get_primary_output_box(server, &out_box, NULL);
   int ow = out_box.width > 0 ? out_box.width : 1600;
   int oh = out_box.height > 0 ? out_box.height : 960;
-  bool builtin_hud = server->status_bar_enabled && !server->external_mbar_mapped;
+  bool builtin_hud = server->status_bar_enabled;
   int hud_reserved = builtin_hud ? modernwm_hud_reserved_h(server) : 0;
   int area_x = out_box.x;
   int area_y = out_box.y +
@@ -661,7 +661,6 @@ void commit_layout_transaction(struct modernwm_server *server) {
   if (!server) return;
   server->layout_tx_active = false;
   server->layout_tx_start_ms = 0;
-  server->layout_tx_deadline_ms = 0;
   if (server->layout_tx_timer) {
     wl_event_source_timer_update(server->layout_tx_timer, 0);
   }
@@ -1101,7 +1100,6 @@ void arrange_tiled_windows(struct modernwm_server *server) {
     }
     server->layout_tx_active = true;
     server->layout_tx_start_ms = next_start_ms;
-    server->layout_tx_deadline_ms = target_deadline;
     wl_event_source_timer_update(server->layout_tx_timer, remaining_ms);
 
     struct timespec now_ts;
@@ -1773,11 +1771,10 @@ void update_desktop_scene(struct modernwm_server *server) {
       server->win_fx_dirty = false;
       server->win_fx_last_w = out_w;
       server->win_fx_last_h = out_h;
-      server->last_win_fx_render_ms = now_ms;
     }
   }
 
-  bool show_hud = server->status_bar_enabled && !server->external_mbar_mapped &&
+  bool show_hud = server->status_bar_enabled &&
                   (!server->monocle_fullscreen || server->launcher_open);
   if (server->hud_scene_buf && server->hud_scene_buf->node.enabled != show_hud) {
     wlr_scene_node_set_enabled(&server->hud_scene_buf->node, show_hud);
@@ -1943,7 +1940,7 @@ int anim_timer_cb(void *data) {
       if (server->idle_lock_before_suspend && !server->session_locked) {
         lock_session_now(server);
       }
-      (void)mwm_system_power_action(server, "suspend");
+      (void)mwm_system_power_action("suspend");
     }
   }
 
@@ -1971,7 +1968,6 @@ int anim_timer_cb(void *data) {
     }
   }
 
-  server->last_anim_ms = now_ms;
 
   if (!server->layout_tx_active) {
     if (!schedule_all_outputs_frame(server)) {

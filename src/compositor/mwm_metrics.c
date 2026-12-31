@@ -378,7 +378,7 @@ void poll_system_metrics(struct modernwm_server *server) {
              "%H:%M:%S", &tm_now);
   }
 
-  if (!server->status_bar_enabled || server->external_mbar_mapped) {
+  if (!server->status_bar_enabled) {
     return;
   }
   if (now_ms - server->metrics.last_poll_ms < 1000LL) {

@@ -1038,13 +1038,6 @@ void waykey_ui_set_error(WaykeyUi *ui, const char *err_msg) {
   if (ui->configured) render_ui(ui);
 }
 
-void waykey_ui_set_verifying(WaykeyUi *ui, bool verifying) {
-  if (!ui) return;
-  ui->spec.verifying = verifying;
-  ui->dirty = true;
-  if (ui->configured) render_ui(ui);
-}
-
 int waykey_ui_get_fd(const WaykeyUi *ui) {
   return (ui && ui->display) ? wl_display_get_fd(ui->display) : -1;
 }

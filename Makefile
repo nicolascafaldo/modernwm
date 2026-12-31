@@ -43,8 +43,6 @@ COMP_SRC := \
 	src/common/modernwm-img.c \
 	$(COMMON_SRC)
 
-LAUNCHER_BIN := build/modernwm-launcher
-LAUNCHER_SRC := src/launcher/modernwm-launcher.c src/common/modernwm-common.c src/common/mwm_ipc_proto.c
 MMENU_BIN    := build/mmenu
 MMENU_SRC    := src/mmenu/mmenu.c src/common/modernwm-common.c src/common/mwm_ipc_proto.c
 MLOCK_BIN    := build/mlock
@@ -160,7 +158,7 @@ $(OUTPOWER_PROTO_H):
 	@test -f "$(OUTPOWER_XML)" || { echo "[modernwm:error] wlr-output-power-management-unstable-v1.xml not found."; exit 1; }
 	@t="$@.tmp.$$$$"; "$(WAYLAND_SCANNER)" server-header "$(OUTPOWER_XML)" "$$t" && mv -f "$$t" "$@"
 
-.PHONY: all build native compositor launcher mmenu mlock mnotify mshot mclip msandbox mtrash waykeyd waykey-cli pam-waykey waykey config-cli deps build-check \
+.PHONY: all build native compositor mmenu mlock mnotify mshot mclip msandbox mtrash waykeyd waykey-cli pam-waykey waykey config-cli deps \
         install install-native uninstall clean-install fresh \
         run config-run test mutate tarball rpm clean help
 
@@ -172,13 +170,12 @@ help:
 	@echo ""
 	@echo "Packages / Modules:"
 	@echo "  modernwm-main (v0.1.0)       Native Wayland compositor + wallpaper, backlight, MPRIS & idle engine (build/modernwm-compositor)"
-	@echo "  modernwm-launcher (v0.1.0)   CLI fuzzy app launcher (build/modernwm-launcher)"
 	@echo "  mwm-menu (v0.1.0)            Layer-shell system menu (build/mmenu)"
 	@echo "  mlock (v0.1.0)               Native ext-session-lock-v1 + PAM screen locker (build/mlock)"
 	@echo "  mnotify (v0.1.0)             Native Wayland layer-shell + sd-bus notification daemon & --send CLI (build/mnotify)"
 	@echo "  mshot (v0.1.0)               Native wlr-screencopy full-screen & region screenshot tool (build/mshot)"
-	@echo "  mclip (v0.1.0)               Native wlr-data-control clipboard daemon & history manager (build/mclip)" \
-	@echo "  mtrash (v0.1.0)              Free Desktop XDG Trash tool: move-to-trash, empty, list, restore (build/mtrash)" \
+	@echo "  mclip (v0.1.0)               Native wlr-data-control clipboard daemon & history manager (build/mclip)"
+	@echo "  mtrash (v0.1.0)              Free Desktop XDG Trash tool: move-to-trash, empty, list, restore (build/mtrash)"
 	@echo "  msandbox (v0.1.0)            Zero-dependency Linux namespaces + Landlock LSM workspace sandbox runner (build/msandbox)"
 	@echo "  waykey (v0.1.0)              Unified Polkit agent + Secret Service daemon, CLI & PAM module (build/waykeyd, build/waykey, build/pam_waykey.so)"
 	@echo "  mwm-config-cli (v0.1.0)      ModernWM Configuration Wayland GUI + wallpaper setter (build/mwm-config-cli)"
@@ -188,13 +185,12 @@ help:
 	@echo "  make                 Compile all native C23 ModernWM binaries"
 	@echo "  make native          Compile all native C23 binaries"
 	@echo "  make compositor      Compile only $(COMP_BIN)"
-	@echo "  make launcher        Compile only $(LAUNCHER_BIN)"
 	@echo "  make mmenu           Compile only $(MMENU_BIN)"
 	@echo "  make mlock           Compile only $(MLOCK_BIN)"
 	@echo "  make mnotify         Compile only $(MNOTIFY_BIN)"
 	@echo "  make mshot           Compile only $(MSHOT_BIN)"
-	@echo "  make mclip           Compile only $(MCLIP_BIN)" \
-	@echo "  make mtrash          Compile only $(MTRASH_BIN)" \
+	@echo "  make mclip           Compile only $(MCLIP_BIN)"
+	@echo "  make mtrash          Compile only $(MTRASH_BIN)"
 	@echo "  make msandbox        Compile only $(MSANDBOX_BIN)"
 	@echo "  make waykey          Compile unified Polkit & Secret Service suite ($(WAYKEYD_BIN), $(WAYKEY_BIN), $(PAM_WAYKEY_SO))"
 	@echo "  make config-cli      Compile only $(CFG_BIN)"
@@ -277,14 +273,6 @@ $(COMP_BIN): $(COMP_SRC) $(PROTO_H) $(PROTO_C) $(LAYER_PROTO_H) $(LAYER_PROTO_C)
 	LIBS="$$("$(PKG_CONFIG)" --libs "$$WLR_PKG" wayland-server xkbcommon pixman-1 libdrm) $$XCB_LIBS $$XCB_WM_LIBS $$XCB_ERR_LIBS $$LCMS_LIBS $$UI_LIBS $$JPEG_LIBS $$SD_LIBS $$LIBINPUT_LIBS -lm"; \
 	echo "[modernwm] Compiling native Wayland compositor against $$WLR_PKG..."; \
 	"$(CC)" $$BUILD_CFLAGS -o "$(COMP_BIN)" $(COMP_SRC) "$(PROTO_C)" "$(LAYER_PROTO_C)" $(HARDEN_LDFLAGS) $$LIBS
-
-launcher: $(LAUNCHER_BIN)
-
-$(LAUNCHER_BIN): $(LAUNCHER_SRC)
-	@command -v "$(CC)" >/dev/null 2>&1 || { echo "[modernwm:error] $(CC) not found. Run 'make deps' first."; exit 1; }
-	mkdir -p build
-	@echo "[modernwm] Compiling CLI application launcher (modernwm-launcher)..."
-	"$(CC)" $(C_STD) -O2 $(HARDEN_CFLAGS) -Wall -Wextra -Wno-unused-parameter -Isrc/common -Isrc/compositor -o "$(LAUNCHER_BIN)" $(LAUNCHER_SRC) $(HARDEN_LDFLAGS) -lm
 
 mmenu: $(MMENU_BIN)
 
@@ -511,7 +499,7 @@ $(CFG_BIN): $(CFG_SRC) $(CFG_GUI_SRC)
 		exit 1; \
 	fi
 
-native: compositor launcher mmenu mlock mnotify mshot mclip mtrash msandbox waykey config-cli
+native: compositor mmenu mlock mnotify mshot mclip mtrash msandbox waykey config-cli
 	@mkdir -p build && touch build/.native-stamp
 
 build: native
@@ -521,7 +509,6 @@ deps:
 
 install-native: native
 	install -Dm755 "$(COMP_BIN)" "$(DESTDIR)$(PREFIX)/bin/modernwm-compositor"
-	install -Dm755 "$(LAUNCHER_BIN)" "$(DESTDIR)$(PREFIX)/bin/modernwm-launcher"
 	install -Dm755 "$(MMENU_BIN)" "$(DESTDIR)$(PREFIX)/bin/mmenu"
 	install -Dm755 "$(MLOCK_BIN)" "$(DESTDIR)$(PREFIX)/bin/mlock"
 	install -Dm755 "$(MNOTIFY_BIN)" "$(DESTDIR)$(PREFIX)/bin/mnotify"
@@ -561,7 +548,6 @@ install-native: native
 	: > "$(DESTDIR)$(PREFIX)/share/modernwm/install-manifest"
 	for f in \
 	  bin/modernwm-compositor \
-	  bin/modernwm-launcher \
 	  bin/mmenu \
 	  bin/mlock \
 	  bin/mnotify \
@@ -609,12 +595,12 @@ install-native: native
 			"$(PREFIX)/bin/modernwm" \
 			"$(PREFIX)/bin/modernwm-session" \
 			"$(PREFIX)/lib/systemd/user/modernwm-session.target" \
-			"$(PREFIX)/bin/modernwm-launcher" \
 			"$(PREFIX)/bin/mmenu" \
 			"$(PREFIX)/bin/mlock" \
 			"$(PREFIX)/bin/mnotify" \
 			"$(PREFIX)/bin/mshot" \
 			"$(PREFIX)/bin/mclip" \
+			"$(PREFIX)/bin/mtrash" \
 			"$(PREFIX)/bin/msandbox" \
 			"$(PREFIX)/bin/waykeyd" \
 			"$(PREFIX)/bin/waykey" \
@@ -624,6 +610,7 @@ install-native: native
 			"$(PREFIX)/share/wayland-sessions/modernwm.desktop" \
 			"$(PREFIX)/share/xdg-desktop-portal/modernwm-portals.conf" \
 			"$(PREFIX)/share/applications/modernwm.desktop" \
+			"$(PREFIX)/share/applications/mlock.desktop" \
 			"$(PREFIX)/share/applications/mwm-config-cli.desktop" \
 			"$(PREFIX)/share/fonts/modernwm" \
 			"$(PREFIX)/share/fontconfig/conf.avail/99-modernwm-fonts.conf" \
@@ -638,7 +625,6 @@ uninstall:
 	rm -f "$(DESTDIR)$(PREFIX)/bin/modernwm-compositor"
 	rm -f "$(DESTDIR)$(PREFIX)/bin/modernwm"
 	rm -f "$(DESTDIR)$(PREFIX)/bin/modernwm-session"
-	rm -f "$(DESTDIR)$(PREFIX)/bin/modernwm-launcher"
 	rm -f "$(DESTDIR)$(PREFIX)/bin/mmenu"
 	rm -f "$(DESTDIR)$(PREFIX)/bin/mlock"
 	rm -f "$(DESTDIR)$(PREFIX)/bin/mnotify"

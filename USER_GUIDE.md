@@ -5,7 +5,7 @@
 - `Alt+Return` — Launch terminal
 - `Alt+W` — Launch browser
 - `Alt+E` — Launch file manager
-- `Alt+D` — Launch application launcher (`modernwm-launcher`)
+- `Alt+D` — Toggle built-in graphical application launcher
 - `Alt+M` — Toggle system menu (`mmenu`)
 - `Alt+T` — Open ModernWM Configuration (`mwm-config-cli`)
 - `Alt+K` / `Alt+Shift+K` — Close / force-kill active window
@@ -60,6 +60,8 @@ The media pill (`show_media = true`) follows the active MPRIS player and shows t
 - `modernwm --clip --list` (`mclip`)
 - `modernwm --notify --send "Title" "Body"` / `mnotify --history` / `mnotify --dnd toggle` (`mnotify`)
 - `modernwm --sandbox --check` (`msandbox`)
+- `mtrash <path>` / `mtrash --list` / `mtrash --restore <name>` / `mtrash --empty` (`mtrash`)
+- `waykey status` / `waykey lock` / `waykey unlock` (`waykey`)
 
 ## IPC Socket Authentication
 
@@ -80,10 +82,9 @@ MWM1 <token> <request>\n
 ```
 
 Requests without a valid prefix are rejected (connection closed, nothing
-dispatched). In-tree clients (`mmenu`, `mclip`, `mshot`,
-`modernwm-launcher`, `mwm-config-cli`) read the token automatically and fail
-closed if it cannot be read. External scripts that talk to the socket directly
-must do the same, e.g.:
+dispatched). In-tree clients (`mmenu`, `mclip`, `mshot`, `mwm-config-cli`)
+read the token automatically and fail closed if it cannot be read. External
+scripts that talk to the socket directly must do the same, e.g.:
 
 ```python
 import pathlib, socket

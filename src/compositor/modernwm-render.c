@@ -43,11 +43,10 @@
 #define PAL_HUD_BORDER   0xFF414A5Cu
 #define PAL_BORDER       0xFF414A5Cu
 #define PAL_TEXT         0xFFE8EDF5u
-#define PAL_WHITE        0xFFF8FAFCu
 #define PAL_MUTED        0xFF96A3B8u
 #define PAL_ACCENT       0xFF22D3EEu
 #define PAL_SECONDARY    0xFFA78BFAu
-#define PAL_STAR_CORE    0xFFE0F2FEu
+#define PAL_TEXT_BRIGHT    0xFFE0F2FEu
 
 static inline uint32_t make_argb(uint8_t a, uint8_t r, uint8_t g, uint8_t b) {
   return ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
@@ -2238,7 +2237,7 @@ void modernwm_render_hud_frame(struct modernwm_server *server, int out_w) {
   uint32_t c_sec = pal_col(server->pal_secondary, PAL_SECONDARY);
   uint32_t c_text = pal_col(server->pal_text, PAL_TEXT);
   uint32_t c_muted = pal_col(server->pal_muted, PAL_MUTED);
-  uint32_t c_star_core = mix_argb(c_text, PAL_STAR_CORE, 0.55);
+  uint32_t c_text_bright = mix_argb(c_text, PAL_TEXT_BRIGHT, 0.55);
 
   uint32_t *px = buf->pixels;
   memset(px, 0, (size_t)bar_w * (size_t)MODERNWM_HUD_HEIGHT * sizeof(uint32_t));
@@ -2292,7 +2291,7 @@ void modernwm_render_hud_frame(struct modernwm_server *server, int out_w) {
                      c_sec,
                      1.0, true);
     draw_text_vcentered(px, bar_w, MODERNWM_HUD_HEIGHT, sx + 25, ico_cy, "Start", 1,
-                        c_star_core, 1.0, false, false, true, true, true);
+                        c_text_bright, 1.0, false, false, true, true, true);
   }
 
   {
@@ -2311,7 +2310,7 @@ void modernwm_render_hud_frame(struct modernwm_server *server, int out_w) {
     draw_modernwm_icon(px, bar_w, MODERNWM_HUD_HEIGHT, ax + 14, ico_cy,
                      ICON_ROCKET,
                      server->launcher_open ? c_void : c_accent,
-                     server->launcher_open ? c_surface : c_star_core,
+                     server->launcher_open ? c_surface : c_text_bright,
                      1.0, true);
     draw_text_vcentered(px, bar_w, MODERNWM_HUD_HEIGHT, ax + 25, ico_cy, "Apps", 1,
                         server->launcher_open ? c_void : c_text, 0.96, false, false, true, true, true);
@@ -2348,7 +2347,7 @@ void modernwm_render_hud_frame(struct modernwm_server *server, int out_w) {
                              1, bstyle, (act || hov || ws_sb), wb_a, wb_b,
                              (act || hov || ws_sb) ? 0.88 : 0.36, true);
     draw_text_vcentered(px, bar_w, MODERNWM_HUD_HEIGHT, l.ws_x[i] + l.ws_w[i] / 2, ico_cy, tab, 1,
-                        (act || hov) ? c_star_core : (ws_sb ? sb_col : (win_cnt > 0 ? c_text : c_muted)),
+                        (act || hov) ? c_text_bright : (ws_sb ? sb_col : (win_cnt > 0 ? c_text : c_muted)),
                         0.95, false, true, true, act, true);
   }
 
@@ -2466,7 +2465,7 @@ void modernwm_render_hud_frame(struct modernwm_server *server, int out_w) {
                         bcol, 0.94, false, false, true, false, true);
   }
   if (l.tui_w > 0) {
-    bool hov = (server->hud_hover_action == MODERNWM_HUD_ACT_TUI);
+    bool hov = (server->hud_hover_action == MODERNWM_HUD_ACT_CONFIG);
     draw_styled_rounded_rect(px, bar_w, MODERNWM_HUD_HEIGHT,
                              l.tui_x, sy_pill, l.tui_w, 24, pill_r,
                              hov ? mix_argb(c_panel, c_sec, 0.22) : mix_argb(c_panel, c_sec, 0.10),
@@ -2474,7 +2473,7 @@ void modernwm_render_hud_frame(struct modernwm_server *server, int out_w) {
                              bstyle, true,
                              bar_col_b, bar_col_a, hov ? 0.92 : 0.62, true);
     draw_modernwm_icon(px, bar_w, MODERNWM_HUD_HEIGHT, l.tui_x + 12, ico_cy,
-                     ICON_TUI, c_sec, c_accent, 0.98, true);
+                     ICON_CONFIG, c_sec, c_accent, 0.98, true);
     draw_text_vcentered(px, bar_w, MODERNWM_HUD_HEIGHT, l.tui_x + 22, ico_cy, "CFG", 1,
                         c_sec, 0.96, false, false, true, true, true);
   }
@@ -2683,7 +2682,7 @@ void modernwm_render_hud_tooltip(struct modernwm_server *server,
       tip_w = 286;
       tip_h = 56;
       break;
-    case MODERNWM_HUD_ACT_TUI:
+    case MODERNWM_HUD_ACT_CONFIG:
       anchor_cx = bar_off_x + l.tui_x + l.tui_w / 2;
       tip_w = 286;
       tip_h = 56;
@@ -3038,7 +3037,7 @@ void modernwm_render_hud_tooltip(struct modernwm_server *server,
     } else if (act == MODERNWM_HUD_ACT_LAYOUT) {
       title = "AUTOTILER LAYOUT";
       sub = "CLICK OR ALT+G TO CYCLE LAYOUT";
-    } else if (act == MODERNWM_HUD_ACT_TUI) {
+    } else if (act == MODERNWM_HUD_ACT_CONFIG) {
       title = "MODERNWM CONFIG";
       sub = "CLICK OR ALT+T TO OPEN";
     } else if (act == MODERNWM_HUD_ACT_MEDIA) {
@@ -3145,7 +3144,7 @@ bool modernwm_hud_hit_test(struct modernwm_server *server, int out_w, int out_h,
     return true;
   }
   if (l.tui_w > 0 && lx >= l.tui_x && lx <= l.tui_x + l.tui_w) {
-    *out_action = MODERNWM_HUD_ACT_TUI;
+    *out_action = MODERNWM_HUD_ACT_CONFIG;
     return true;
   }
   if (l.media_w > 0 && lx >= l.media_x && lx <= l.media_x + l.media_w) {
@@ -3191,7 +3190,7 @@ void modernwm_render_launcher(struct modernwm_server *server,
   uint32_t c_sec = pal_col(server->pal_secondary, PAL_SECONDARY);
   uint32_t c_text = pal_col(server->pal_text, PAL_TEXT);
   uint32_t c_muted = pal_col(server->pal_muted, PAL_MUTED);
-  uint32_t c_star_core = mix_argb(c_text, PAL_STAR_CORE, 0.55);
+  uint32_t c_text_bright = mix_argb(c_text, PAL_TEXT_BRIGHT, 0.55);
 
   uint32_t l_col_a = 0, l_col_b = 0, l_inact_a = 0, l_inact_b = 0;
   modernwm_resolve_border_colors(server, c_accent, c_sec, c_border, true, &l_col_a, &l_col_b);
@@ -3208,9 +3207,9 @@ void modernwm_render_launcher(struct modernwm_server *server,
   fill_rect(px, w, h, 2, 2, w - 4, 36, c_panel, 0.96, true);
   fill_rect(px, w, h, 2, 38, w - 4, 1, c_border, 1.0, true);
 
-  draw_modernwm_icon(px, w, h, 19, 20, ICON_ROCKET, c_accent, c_star_core, 1.0, true);
+  draw_modernwm_icon(px, w, h, 19, 20, ICON_ROCKET, c_accent, c_text_bright, 1.0, true);
   draw_text(px, w, h, 32, 17, "MODERNWM BUILT-IN APP LAUNCHER", 1,
-            c_star_core, 1.0, false, false, true);
+            c_text_bright, 1.0, false, false, true);
 
   bool hov_close = (server->launcher_hover == -3);
   draw_styled_rounded_rect(px, w, h, w - 34, 9, 22, 22, l_btn_r,
@@ -3378,7 +3377,7 @@ void modernwm_render_launcher(struct modernwm_server *server,
           }
         } else {
           enum modernwm_icon_kind ik = ICON_ROCKET;
-          if (strcmp(app->exec, "__MODERNWM_TUI__") == 0 ||
+          if (strcmp(app->exec, "__MODERNWM_CONFIG__") == 0 ||
               strstr(app->exec, "mwm-config-cli")) {
             ik = ICON_SLIDERS;
           } else if (strcmp(app->exec, "__MODERNWM_TERMINAL__") == 0 || app->terminal ||
@@ -3408,11 +3407,11 @@ void modernwm_render_launcher(struct modernwm_server *server,
         char name_short[64];
         snprintf(name_short, sizeof(name_short), "%.50s", app->name);
         draw_text(px, w, h, text_x, ry + 10, name_short, 1,
-                  (is_sel || is_hov) ? c_star_core : c_text, 1.0, false, false, true);
+                  (is_sel || is_hov) ? c_text_bright : c_text, 1.0, false, false, true);
 
         const char *exec_disp = app->exec;
         if (strcmp(app->exec, "__MODERNWM_TERMINAL__") == 0) exec_disp = "foot -e tmux (default terminal)";
-        else if (strcmp(app->exec, "__MODERNWM_TUI__") == 0) exec_disp = "mwm-config-cli (modernwm config)";
+        else if (strcmp(app->exec, "__MODERNWM_CONFIG__") == 0) exec_disp = "mwm-config-cli (modernwm config)";
         const char *tag = app->terminal ? "TERM" : (app->generic[0] ? app->generic : "APP");
 
         char sub_line[120];

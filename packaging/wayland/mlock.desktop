@@ -3,7 +3,7 @@ Name=ModernWM Screen Locker
 GenericName=Screen Locker
 Comment=ModernWM PAM screen locker (ext-session-lock-v1)
 Exec=mlock
-TryExec=/usr/bin/mlock
+TryExec=mlock
 Type=Application
 # NoDisplay: the locker is session-triggered (idle -> ext-session-lock-v1
 # activation -> mlock) or launched manually / via IPC --lock. It is not an

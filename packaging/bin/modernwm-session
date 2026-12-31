@@ -67,8 +67,6 @@ fi
 # binary is the single entrypoint and single source of truth for session env.
 # Shell wrappers must not duplicate env logic (audit FS-03).
 
-TMP_RUNTIME_DIR=""
-
 case "${WLR_BACKENDS:-}" in
   wayland|x11) ;;
   *) unset WAYLAND_DISPLAY DISPLAY XAUTHORITY ;;
@@ -108,17 +106,10 @@ if [ -z "${MODERNWM_INHIBITED:-}" ] && [ "${WLR_BACKENDS:-}" != "headless" ] && 
   RUN_CMD=(systemd-inhibit --who=ModernWM --why="ModernWM manages idle & lock" --what=idle --mode=block "${RUN_CMD[@]}")
 fi
 
-if [ -n "$TMP_RUNTIME_DIR" ]; then
-  # exec would skip cleanup of the temporary runtime dir; run as a child instead.
-  trap 'rm -rf -- "$TMP_RUNTIME_DIR"' EXIT
-  trap 'exit 143' TERM
-  trap 'exit 130' INT HUP
-fi
-
-if [ -n "$LOG_FILE" ] || [ -n "$TMP_RUNTIME_DIR" ]; then
+if [ -n "$LOG_FILE" ]; then
   "${RUN_CMD[@]}"
   RC=$?
-  [ -n "$LOG_FILE" ] && echo "[modernwm-session] compositor exited with status $RC at $(date -Is 2>/dev/null || date)"
+  echo "[modernwm-session] compositor exited with status $RC at $(date -Is 2>/dev/null || date)"
   exit "$RC"
 fi
 

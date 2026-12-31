@@ -326,7 +326,7 @@ void sync_all_outputs_geometry(struct modernwm_server *server) {
       server->last_xft_dpi = dpi;
       snprintf(server->last_xft_rgba, sizeof(server->last_xft_rgba), "%s", rgba);
       int csz = server->cursor_size > 0 ? server->cursor_size : 24;
-      merge_xwayland_xrdb(dpi, rgba, csz, server->cursor_theme, false);
+      merge_xwayland_xrdb(dpi, rgba, csz, server->cursor_theme);
     }
   }
 #endif
@@ -1057,7 +1057,7 @@ static int polkit_agent_scan_for_uid(bool *other_waykeyd) {
     const char *base = strrchr(cmdline, '/');
     base = base ? (base + 1) : cmdline;
     bool is_waykeyd = strcmp(base, "waykeyd") == 0;
-    if (!is_waykeyd && strcmp(base, "mpolkit") != 0 &&
+    if (!is_waykeyd &&
         strcmp(base, "soteria") != 0 &&
         strcmp(base, "hyprpolkitagent") != 0 &&
         strcmp(base, "polkit-mate-authentication-agent-1") != 0) {
@@ -1158,9 +1158,7 @@ void start_polkit_agent(struct modernwm_server *server) {
     if (resolve_sibling_or_path_bin("waykeyd", resolved, sizeof(resolved))) {
       chosen = resolved;
     } else if (!polkit_disabled) {
-      if (resolve_sibling_or_path_bin("mpolkit", resolved, sizeof(resolved))) {
-        chosen = resolved;
-      } else if (access("/usr/libexec/soteria", X_OK) == 0) {
+      if (access("/usr/libexec/soteria", X_OK) == 0) {
         chosen = "/usr/libexec/soteria";
       } else if (access("/usr/libexec/hyprpolkitagent", X_OK) == 0) {
         chosen = "/usr/libexec/hyprpolkitagent";
@@ -1312,10 +1310,7 @@ void start_ecosystem_daemons(struct modernwm_server *server) {
       "if command -v kanshi >/dev/null 2>&1 && [ -f \"${XDG_CONFIG_HOME:-$HOME/.config}/kanshi/config\" ] && "
       "! pgrep -u \"$UID_NUM\" -x kanshi >/dev/null 2>&1; then kanshi >/dev/null 2>&1 & fi; "
       "if command -v udiskie >/dev/null 2>&1 && ! pgrep -u \"$UID_NUM\" -x udiskie >/dev/null 2>&1; then "
-      "udiskie --smart-tray >/dev/null 2>&1 & fi; "
-      "if command -v swayosd-server >/dev/null 2>&1 && ! pgrep -u \"$UID_NUM\" -x swayosd-server >/dev/null 2>&1; then "
-      "swayosd-server >/dev/null 2>&1 & fi; "
-      "%s",
+      "udiskie --smart-tray >/dev/null 2>&1 & fi;",
       (allow_secret_bridge && !have_waykeyd)
           ? "if ! pgrep -u \"$UID_NUM\" -x waykeyd >/dev/null 2>&1 && "
             "command -v gnome-keyring-daemon >/dev/null 2>&1; then "
@@ -1324,13 +1319,7 @@ void start_ecosystem_daemons(struct modernwm_server *server) {
             "dbus-update-activation-environment --systemd GNOME_KEYRING_CONTROL SSH_AUTH_SOCK >/dev/null 2>&1 || true; "
             "systemctl --user import-environment GNOME_KEYRING_CONTROL SSH_AUTH_SOCK >/dev/null 2>&1 || true; "
             "fi; fi; "
-          : "",
-      server->icc_profile_path[0]
-          ? ""
-          : "if command -v gammastep >/dev/null 2>&1 && "
-            "[ -f \"${XDG_CONFIG_HOME:-$HOME/.config}/gammastep/config.ini\" ] && "
-            "! pgrep -u \"$UID_NUM\" -x gammastep >/dev/null 2>&1; then "
-            "gammastep >/dev/null 2>&1 & fi");
+          : "");
   spawn_command(cmd);
 }
 
@@ -1341,7 +1330,7 @@ void cleanup_ecosystem_session(struct modernwm_server *server) {
   if (!server->standalone_session && !server->session) return;
   run_blocking_sh(
       "UID_NUM=\"$(id -u)\"; "
-      "for proc in waykeyd mnotify mclip mlock mmenu swayosd-server kanshi gammastep udiskie; do "
+      "for proc in waykeyd mnotify mclip mlock mmenu kanshi udiskie; do "
       "pkill -u \"$UID_NUM\" -x \"$proc\" >/dev/null 2>&1 || true; "
       "done; "
       "if command -v systemctl >/dev/null 2>&1; then "
@@ -1536,7 +1525,7 @@ void spawn_default_terminal_ws(struct modernwm_server *server) {
   spawn_default_terminal(server);
 }
 
-void launch_config_tui(void) {
+void launch_config_app(void) {
   if (command_exists_in_path("mwm-config-cli")) {
     spawn_command("mwm-config-cli");
   } else {
@@ -1544,8 +1533,7 @@ void launch_config_tui(void) {
   }
 }
 
-void launch_network_applet(bool prefer_tui) {
-  (void)prefer_tui;
+void launch_network_applet(void) {
   if (command_exists_in_path("nmtui")) {
     spawn_in_terminal("nmtui", NULL);
   } else {
@@ -2006,8 +1994,7 @@ static void scan_desktop_applications(struct modernwm_server *server) {
   server->launcher_app_count = 0;
   /* Built-in guaranteed out-of-the-box applications */
   add_app_entry(server, "Terminal (Default)", "__MODERNWM_TERMINAL__", "Shell", "utilities-terminal", true);
-  add_app_entry(server, "ModernWM Configuration", "__MODERNWM_TUI__", "Settings", "preferences-desktop", false);
-  add_app_entry(server, "ModernWM Launcher", "modernwm-launcher", "CLI Launcher", "system-run", true);
+  add_app_entry(server, "ModernWM Configuration", "__MODERNWM_CONFIG__", "Settings", "preferences-desktop", false);
 
   const char *home = getenv("HOME");
   const char *xdg_data_home = getenv("XDG_DATA_HOME");
@@ -2046,9 +2033,9 @@ static void scan_desktop_applications(struct modernwm_server *server) {
   scan_desktop_dir(server, "/usr/local/share/applications", 0);
   scan_desktop_dir(server, "/usr/share/applications", 0);
 
-  if (server->launcher_app_count > 4) {
-    qsort(&server->launcher_apps[3],
-          (size_t)(server->launcher_app_count - 3),
+  if (server->launcher_app_count > 3) {
+    qsort(&server->launcher_apps[2],
+          (size_t)(server->launcher_app_count - 2),
           sizeof(server->launcher_apps[0]),
           cmp_app_entry_az);
   }
@@ -2094,8 +2081,8 @@ void launch_app_entry(struct modernwm_server *server,
 
   if (strcmp(app->exec, "__MODERNWM_TERMINAL__") == 0) {
     spawn_default_terminal_ws(server);
-  } else if (strcmp(app->exec, "__MODERNWM_TUI__") == 0) {
-    launch_config_tui();
+  } else if (strcmp(app->exec, "__MODERNWM_CONFIG__") == 0) {
+    launch_config_app();
   } else if (app->terminal) {
     if (server && server->active_workspace_idx >= 0 &&
         server->active_workspace_idx < server->workspace_count &&

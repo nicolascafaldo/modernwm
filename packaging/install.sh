@@ -57,7 +57,7 @@ Usage: bash ./packaging/install.sh [OPTIONS]
 
 Cleans any previous ModernWM installations and stale build outputs,
 installs minimal native Fedora OS/build dependencies, compiles a fresh native C23 build
-(modernwm-compositor, modernwm-launcher, mmenu, mlock, mnotify, mshot, mclip, msandbox, waykeyd, waykey, pam_waykey.so, mwm-config-cli),
+(modernwm-compositor, mmenu, mlock, mnotify, mshot, mclip, mtrash, msandbox, waykeyd, waykey, pam_waykey.so, mwm-config-cli),
 and installs ModernWM v0.1.0.
 (User config in ~/.config/modernwm is preserved unless --purge-config is passed.)
 
@@ -283,6 +283,7 @@ clean_previous_install() {
     mnotify
     mshot
     mclip
+    mtrash
     msandbox
     waykeyd
     waykey
@@ -404,6 +405,7 @@ clean_previous_install() {
     "$REPO_ROOT"/src/compositor/wlr-screencopy-unstable-v1-protocol.c \
     "$REPO_ROOT"/src/compositor/wlr-data-control-unstable-v1-client-protocol.h \
     "$REPO_ROOT"/src/compositor/wlr-data-control-unstable-v1-protocol.c \
+    "$REPO_ROOT"/src/compositor/wlr-output-power-management-unstable-v1-protocol.h \
     "$REPO_ROOT"/modernwm-*.tar.gz
 
   refresh_system_caches
@@ -466,12 +468,12 @@ configure_selinux_and_session() {
       /usr/bin/modernwm-compositor \
       /usr/bin/modernwm \
       /usr/bin/modernwm-session \
-      /usr/bin/modernwm-launcher \
       /usr/bin/mmenu \
       /usr/bin/mlock \
       /usr/bin/mnotify \
       /usr/bin/mshot \
       /usr/bin/mclip \
+      /usr/bin/mtrash \
       /usr/bin/msandbox \
       /usr/bin/waykeyd \
       /usr/bin/waykey \
@@ -482,6 +484,7 @@ configure_selinux_and_session() {
       /usr/share/xdg-desktop-portal/modernwm-portals.conf \
       /usr/lib/systemd/user/modernwm-session.target \
       /usr/share/applications/modernwm.desktop \
+      /usr/share/applications/mlock.desktop \
       /usr/share/applications/mwm-config-cli.desktop \
       /usr/share/fonts/modernwm \
       /usr/share/fontconfig/conf.avail/99-modernwm-fonts.conf \
@@ -617,18 +620,21 @@ bootstrap_user_configs_impl() {
   if [ ! -f "$MODERNWM_CONFIG_DIR/modernwm.config" ]; then
     cat > "$MODERNWM_CONFIG_DIR/modernwm.config" <<EOF
 # ~/.config/modernwm/modernwm.config
-# ModernWM — Linux >= 7.1.0
-
 [wallpaper]
-path = "$default_wp"
+# Built-in wallpaper setter: path to PNG/JPEG/BMP/PNM image, or blank for themed gradient
+path = "/usr/share/modernwm/wallpapers/alpine-dusk.png"
+# Scaling mode: fill | fit | stretch | center | tile | solid
 mode = "fill"
+# Optional solid/letterbox hex color (blank inherits palette void_bg)
 color = ""
 
 [workspaces]
 count = 5
 
 [renderer]
+# Backend: auto | gles2 | vulkan | pixman
 backend = "auto"
+# icc_profile = "~/.local/share/icc/display.icc"
 
 [decoration]
 rounding = 10
@@ -636,14 +642,15 @@ blur = true
 blur_size = 10
 blur_passes = 2
 border_size = 2
-border_angle = 45
 border_style = "chromatic-ring"
+border_angle = 45
 border_color_a = ""
 border_color_b = ""
+border_inactive_color = ""
 active_opacity = 0.96
 dim_inactive = true
 shadow = true
-$term_rule
+rule = "match=/^(foot|alacritty|kitty|wezterm|ghostty|ptyxis|konsole|gnome-terminal|xterm)$/i; blur=on; glassmorph=on; opacity=0.80; rounding=10; border=inherit; shadow=on"
 
 [tiling]
 enabled = true
@@ -670,24 +677,67 @@ show_battery = false
 show_network = false
 show_bluetooth = false
 show_volume = false
-show_media = false
+show_media = true
+show_notifications = true
+show_night_light = true
+show_xkb = true
 
 [menu]
+# System menu: mmenu (layer-shell system menu), launcher, terminal, or custom command
 command = "mmenu"
-
-[idle]
-lock_timeout = 600
 
 [session]
 polkit_agent = "auto"
 secret_service = "auto"
 keyring_lock_with_mlock = true
 
+[input]
+kb_layout = "us"
+kb_variant = ""
+kb_options = ""
+repeat_rate = 30
+repeat_delay = 250
+natural_scroll = false
+tap_to_click = true
+accel_profile = "adaptive"
+accel_speed = 0.0
+swipe_3finger_h = "workspace"
+swipe_3finger_up = "launcher"
+swipe_3finger_down = "close_overlays"
+
+[night_light]
+mode = "off"
+temperature = 4000
+start_time = "21:00"
+end_time = "06:30"
+
+[idle]
+# Multi-stage idle lifecycle in seconds (0 disables stage)
+dim_timeout = 0
+lock_timeout = 600
+dpms_timeout = 0
+suspend_timeout = 0
+lock_before_suspend = true
+respect_inhibitors = true
+lock_on_lid_close = true
+lock_command = "mlock"
+
+[lock]
+# Native mlock appearance (blank wallpaper inherits desktop wallpaper)
+wallpaper = ""
+blur_radius = 6
+dim_opacity = 0.58
+show_clock = true
+clock_24h = true
+show_date = true
+show_user = true
+
 [sandbox]
-net = false
-gpu = false
-audio = false
-clipboard = "isolated"
+# Workspace sandbox defaults: off | balanced | strict
+default_mode = "off"
+network = true
+gpu = true
+audio = true
 
 [keybinds]
 terminal = "Alt+Return"
@@ -699,8 +749,11 @@ config_tui = "Alt+T"
 kill_active = "Alt+K"
 cycle_layout = "Alt+G"
 toggle_floating = "Alt+V"
-toggle_sandbox = "Alt+Shift+S"
 fullscreen = "Alt+F"
+lock_screen = "Super+L"
+toggle_sandbox = "Alt+Shift+S"
+switch_layout = "Super+Space"
+notify_history = "Alt+N"
 reload_config = "Alt+R"
 exit_compositor = "Alt+Shift+Escape"
 EOF
@@ -839,7 +892,6 @@ main() {
   info "Select 'ModernWM (Wayland)' on your login screen (reboot or log out so GDM/SDDM picks up the new session)."
   info "Launch ModernWM compositor with: modernwm (or 'make run')"
   info "Set wallpaper with: modernwm --wallpaper /path/to/image.png fill"
-  info "Launch CLI app launcher with: modernwm-launcher (or 'modernwm --launcher')"
   info "Launch ModernWM Configuration with: mwm-config-cli (or 'modernwm --config')"
 }
 

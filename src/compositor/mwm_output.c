@@ -921,8 +921,7 @@ void mwm_night_light_update(struct modernwm_server *server, bool force) {
 
 /* ---------------- System Power Actions (logind sd-bus) ---------------- */
 
-bool mwm_system_power_action(struct modernwm_server *server, const char *action) {
-  (void)server;
+bool mwm_system_power_action(const char *action) {
   if (!action || !action[0]) return false;
 
   const char *method = NULL;

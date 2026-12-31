@@ -512,8 +512,7 @@ int main(int argc, char *argv[]) {
     wlr_log(WLR_ERROR, "Failed to create wlr_output_layout");
     goto fail;
   }
-  server->xdg_output_mgr =
-      wlr_xdg_output_manager_v1_create(server->wl_display, server->output_layout);
+  (void)wlr_xdg_output_manager_v1_create(server->wl_display, server->output_layout);
   server->output_manager = wlr_output_manager_v1_create(server->wl_display);
   if (server->output_manager) {
     server->output_mgr_apply.notify = output_manager_apply;

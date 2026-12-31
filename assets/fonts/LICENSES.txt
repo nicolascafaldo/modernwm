@@ -1,4 +1,4 @@
-Sidereal Bundled Font & Emoji Pack Licenses
+ModernWM Bundled Font & Emoji Pack Licenses
 ==========================================
 
 1. Google Noto Color Emoji (NotoColorEmoji.ttf)

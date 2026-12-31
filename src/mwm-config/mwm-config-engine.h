@@ -137,7 +137,7 @@ typedef struct {
   bool show_night_light;
   bool show_xkb;
 
-  /* [menu] (legacy alias: [stable_black_hole]) */
+  /* [menu] */
   char menu_command[64];
 
   /* [idle] */
@@ -258,7 +258,6 @@ void mwm_cfg_resolve_border_rgbs(const ModernwmConfigState *s, const MwmPalette 
                                  bool active, Rgb *out_a, Rgb *out_b);
 bool mwm_cfg_load_config(ModernwmConfigState *s, const char *config_path);
 void mwm_cfg_free_config(ModernwmConfigState *s);
-void mwm_cfg_write_full_config(FILE *fp, const ModernwmConfigState *s);
 bool mwm_cfg_save_and_reload(const ModernwmConfigState *s, const char *config_dir,
                              const char *config_path, bool *reloaded_flag,
                              char *status, size_t status_cap);
@@ -276,15 +275,11 @@ bool mwm_cfg_tab_name_valid(const char *name);
  * --list-wallpapers, ...). Implemented in mwm-config-engine.c; exposed so the
  * Wayland GUI entry point (mwm-config-wayland.c) can route wallpaper flags to it. */
 int mwm_cfg_handle_wallpaper_cli(int argc, char **argv);
-size_t mwm_cfg_utf8_decode_cp(const char *s, uint32_t *out_cp);
-int mwm_cfg_utf8_char_count(const char *s);
 
-#ifdef MODERNWM_HAS_WAYLAND_GUI
 /* Runs the native Wayland + PangoCairo ModernWM Configuration GUI window.
  * Returns 0 on clean exit, or -1 if Wayland display connection fails. */
 int mwm_cfg_run_wayland_gui(ModernwmConfigState *state, bool existed,
                             const char *config_dir, const char *config_path,
                             int initial_tab);
-#endif
 
 #endif /* MWM_CONFIG_ENGINE_H */

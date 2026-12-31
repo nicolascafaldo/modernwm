@@ -1351,7 +1351,7 @@ void server_xwayland_ready(struct wl_listener *listener, void *data) {
     if (dpi > 384) dpi = 384;
     server->last_xft_dpi = dpi;
     int csz = server->cursor_size > 0 ? server->cursor_size : 24;
-    merge_xwayland_xrdb(dpi, "rgb", csz, server->cursor_theme, false);
+    merge_xwayland_xrdb(dpi, "rgb", csz, server->cursor_theme);
     if ((server->session || server->standalone_session) && server->polkit_agent_pid <= 0) {
       start_polkit_agent(server);
     }
@@ -1379,20 +1379,6 @@ void server_xwayland_ready(struct wl_listener *listener, void *data) {
 #endif
 
 /* ---------------- wlr-layer-shell-unstable-v1 Lifecycle ---------------- */
-
-static void update_external_mbar_state(struct modernwm_server *server) {
-  if (!server) return;
-  bool found = false;
-  struct modernwm_layer_surface *ls;
-  wl_list_for_each(ls, &server->layer_surfaces, link) {
-    if (ls->mapped && ls->layer_surface && ls->layer_surface->namespace &&
-        strcmp(ls->layer_surface->namespace, "mbar") == 0) {
-      found = true;
-      break;
-    }
-  }
-  server->external_mbar_mapped = found;
-}
 
 void focus_layer_surface(struct modernwm_server *server,
                                 struct modernwm_layer_surface *ls) {
@@ -1447,7 +1433,7 @@ static void arrange_layer_pass(struct modernwm_server *server,
 void arrange_layers(struct modernwm_server *server) {
   struct modernwm_output *prim = get_primary_output(server);
   bool any_enabled = false;
-  bool builtin_hud = server->status_bar_enabled && !server->external_mbar_mapped;
+  bool builtin_hud = server->status_bar_enabled;
   struct modernwm_output *out;
   wl_list_for_each(out, &server->outputs, link) {
     if (!out->wlr_output || !out->wlr_output->enabled) continue;
@@ -1530,7 +1516,6 @@ static void layer_surface_map(struct wl_listener *listener, void *data) {
   if (ls->scene_layer && ls->scene_layer->tree) {
     wlr_scene_node_set_enabled(&ls->scene_layer->tree->node, true);
   }
-  update_external_mbar_state(ls->server);
   arrange_layers(ls->server);
   arrange_tiled_windows(ls->server);
   if (ls->layer_surface &&
@@ -1551,7 +1536,6 @@ static void layer_surface_unmap(struct wl_listener *listener, void *data) {
   if (ls->server->focused_layer == ls) {
     ls->server->focused_layer = NULL;
   }
-  update_external_mbar_state(ls->server);
   arrange_layers(ls->server);
   arrange_tiled_windows(ls->server);
   if (!ls->server->focused_layer) {
@@ -1611,7 +1595,6 @@ static void layer_surface_destroy(struct wl_listener *listener, void *data) {
   wl_list_remove(&ls->new_popup.link);
   wl_list_remove(&ls->link);
   free(ls);
-  update_external_mbar_state(server);
   arrange_layers(server);
   arrange_tiled_windows(server);
   if (!server->focused_layer) {

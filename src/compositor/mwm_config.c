@@ -777,18 +777,21 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
     static const char k_default_cfg[] =
         "# ~/.config/modernwm/modernwm.config\n"
         "[wallpaper]\n"
-        "# Built-in wallpaper setter: path to PNG/JPG/WEBP/BMP image, or blank for themed gradient\n"
+        "# Built-in wallpaper setter: path to PNG/JPEG/BMP/PNM image, or blank for themed gradient\n"
         "path = \"/usr/share/modernwm/wallpapers/alpine-dusk.png\"\n"
         "# Scaling mode: fill | fit | stretch | center | tile | solid\n"
         "mode = \"fill\"\n"
         "# Optional solid/letterbox hex color (blank inherits palette void_bg)\n"
-        "color = \"\"\n\n"
+        "color = \"\"\n"
+        "\n"
         "[workspaces]\n"
-        "count = 5\n\n"
+        "count = 5\n"
+        "\n"
         "[renderer]\n"
         "# Backend: auto | gles2 | vulkan | pixman\n"
         "backend = \"auto\"\n"
-        "# icc_profile = \"~/.local/share/icc/display.icc\"\n\n"
+        "# icc_profile = \"~/.local/share/icc/display.icc\"\n"
+        "\n"
         "[decoration]\n"
         "rounding = 10\n"
         "blur = true\n"
@@ -796,21 +799,26 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
         "blur_passes = 2\n"
         "border_size = 2\n"
         "border_style = \"chromatic-ring\"\n"
+        "border_angle = 45\n"
         "border_color_a = \"\"\n"
         "border_color_b = \"\"\n"
         "border_inactive_color = \"\"\n"
         "active_opacity = 0.96\n"
         "dim_inactive = true\n"
         "shadow = true\n"
-        "rule = \"match=/^(foot|alacritty|kitty|wezterm|ghostty|ptyxis|konsole|gnome-terminal|xterm)$/i; blur=on; glassmorph=on; opacity=0.80; rounding=10; border=inherit; shadow=on\"\n\n"
+        "rule = \"match=/^(foot|alacritty|kitty|wezterm|ghostty|ptyxis|konsole|gnome-terminal|xterm)$/i; blur=on; glassmorph=on; opacity=0.80; rounding=10; border=inherit; shadow=on\"\n"
+        "\n"
         "[tiling]\n"
         "enabled = true\n"
         "layout = \"dwindle\"\n"
         "gaps_in = 8\n"
         "gaps_out = 14\n"
-        "master_ratio = 0.56\n\n"
+        "master_ratio = 0.56\n"
+        "spiral_ratio = 0.618\n"
+        "\n"
         "[palette]\n"
-        "preset = \"astral-cyan\"\n\n"
+        "preset = \"astral-cyan\"\n"
+        "\n"
         "[status_bar]\n"
         "enabled = true\n"
         "floating = true\n"
@@ -825,20 +833,51 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
         "show_network = false\n"
         "show_bluetooth = false\n"
         "show_volume = false\n"
-        "show_media = true\n\n"
+        "show_media = true\n"
+        "show_notifications = true\n"
+        "show_night_light = true\n"
+        "show_xkb = true\n"
+        "\n"
         "[menu]\n"
         "# System menu: mmenu (layer-shell system menu), launcher, terminal, or custom command\n"
-        "command = \"mmenu\"\n\n"
+        "command = \"mmenu\"\n"
+        "\n"
         "[session]\n"
         "polkit_agent = \"auto\"\n"
         "secret_service = \"auto\"\n"
-        "keyring_lock_with_mlock = true\n\n"
+        "keyring_lock_with_mlock = true\n"
+        "\n"
+        "[input]\n"
+        "kb_layout = \"us\"\n"
+        "kb_variant = \"\"\n"
+        "kb_options = \"\"\n"
+        "repeat_rate = 30\n"
+        "repeat_delay = 250\n"
+        "natural_scroll = false\n"
+        "tap_to_click = true\n"
+        "accel_profile = \"adaptive\"\n"
+        "accel_speed = 0.0\n"
+        "swipe_3finger_h = \"workspace\"\n"
+        "swipe_3finger_up = \"launcher\"\n"
+        "swipe_3finger_down = \"close_overlays\"\n"
+        "\n"
+        "[night_light]\n"
+        "mode = \"off\"\n"
+        "temperature = 4000\n"
+        "start_time = \"21:00\"\n"
+        "end_time = \"06:30\"\n"
+        "\n"
         "[idle]\n"
-        "# Auto-lock session with native mlock after N idle seconds (0 disables)\n"
+        "# Multi-stage idle lifecycle in seconds (0 disables stage)\n"
+        "dim_timeout = 0\n"
         "lock_timeout = 600\n"
+        "dpms_timeout = 0\n"
+        "suspend_timeout = 0\n"
+        "lock_before_suspend = true\n"
         "respect_inhibitors = true\n"
         "lock_on_lid_close = true\n"
-        "lock_command = \"mlock\"\n\n"
+        "lock_command = \"mlock\"\n"
+        "\n"
         "[lock]\n"
         "# Native mlock appearance (blank wallpaper inherits desktop wallpaper)\n"
         "wallpaper = \"\"\n"
@@ -847,7 +886,15 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
         "show_clock = true\n"
         "clock_24h = true\n"
         "show_date = true\n"
-        "show_user = true\n\n"
+        "show_user = true\n"
+        "\n"
+        "[sandbox]\n"
+        "# Workspace sandbox defaults: off | balanced | strict\n"
+        "default_mode = \"off\"\n"
+        "network = true\n"
+        "gpu = true\n"
+        "audio = true\n"
+        "\n"
         "[keybinds]\n"
         "terminal = \"Alt+Return\"\n"
         "browser = \"Alt+W\"\n"
@@ -860,6 +907,9 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
         "toggle_floating = \"Alt+V\"\n"
         "fullscreen = \"Alt+F\"\n"
         "lock_screen = \"Super+L\"\n"
+        "toggle_sandbox = \"Alt+Shift+S\"\n"
+        "switch_layout = \"Super+Space\"\n"
+        "notify_history = \"Alt+N\"\n"
         "reload_config = \"Alt+R\"\n"
         "exit_compositor = \"Alt+Shift+Escape\"\n";
     (void)modernwm_write_file_atomic(cfg_file, k_default_cfg, sizeof(k_default_cfg) - 1);
@@ -930,14 +980,15 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
           }
         } else if (strcmp(key, "mode") == 0 || strcmp(key, "scale") == 0) {
           server->wallpaper_mode = modernwm_parse_wallpaper_mode(wval);
-        } else if (strcmp(key, "color") == 0 || strcmp(key, "bg_color") == 0) {
+        } else if (strcmp(key, "color") == 0 || strcmp(key, "bg_color") == 0 ||
+                   strcmp(key, "bg") == 0 || strcmp(key, "background") == 0) {
           parse_optional_hex_argb(wval, &server->wallpaper_color);
         }
         continue;
       }
 
       if (strcmp(section, "workspaces") == 0) {
-        if (strcmp(key, "count") == 0) {
+        if (strcmp(key, "count") == 0 || strcmp(key, "workspace_count") == 0) {
           int wc = atoi(val_raw);
           if (wc >= 1 && wc <= MODERNWM_MAX_WORKSPACES) server->workspace_count = wc;
         }
@@ -1144,7 +1195,7 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
         else if (strcmp(key, "toggle_sandbox") == 0 || strcmp(key, "sandbox") == 0) parse_keybind_spec(val_raw, &server->kb_toggle_sandbox);
         else if (strcmp(key, "switch_layout") == 0 || strcmp(key, "xkb_layout") == 0) parse_keybind_spec(val_raw, &server->kb_switch_layout);
         else if (strcmp(key, "notify_history") == 0 || strcmp(key, "notifications") == 0) parse_keybind_spec(val_raw, &server->kb_notify_history);
-        else if (strcmp(key, "reload_config") == 0 || strcmp(key, "reload_universe") == 0) parse_keybind_spec(val_raw, &server->kb_reload);
+        else if (strcmp(key, "reload_config") == 0) parse_keybind_spec(val_raw, &server->kb_reload);
         else if (strcmp(key, "exit_compositor") == 0) parse_keybind_spec(val_raw, &server->kb_exit);
         else if ((strcmp(key, "bind") == 0 || strcmp(key, "custom_bind") == 0) &&
                  server->custom_bind_count < MODERNWM_MAX_CUSTOM_BINDS) {
@@ -1205,7 +1256,7 @@ void ensure_user_config_and_load(struct modernwm_server *server, bool is_reload)
         continue;
       }
 
-      if (strcmp(section, "menu") == 0 || strcmp(section, "stable_black_hole") == 0) {
+      if (strcmp(section, "menu") == 0) {
         if (strcmp(key, "command") == 0 || strcmp(key, "menu_command") == 0 ||
             strcmp(key, "menu_cmd") == 0) {
           parse_trimmed_quoted(val_raw, server->system_menu_cmd,

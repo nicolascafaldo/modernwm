@@ -1540,6 +1540,7 @@ static int build_gui_layout(ModernwmConfigState *s, int tab_idx, int pane_w,
       {"Toggle Float", s->kb_toggle_floating, sizeof(s->kb_toggle_floating)},
       {"Fullscreen", s->kb_fullscreen, sizeof(s->kb_fullscreen)},
       {"Lock Screen", s->kb_lock_screen, sizeof(s->kb_lock_screen)},
+      {"Notification Center", s->kb_notify_history, sizeof(s->kb_notify_history)},
       {"Toggle Sandbox", s->kb_toggle_sandbox, sizeof(s->kb_toggle_sandbox)},
       {"Reload Config", s->kb_reload_config, sizeof(s->kb_reload_config)},
       {"Exit Session", s->kb_exit_compositor, sizeof(s->kb_exit_compositor)},
@@ -4398,12 +4399,7 @@ int main(int argc, char **argv) {
   int initial_tab = 0;
 
   for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--cli") == 0 || strcmp(argv[i], "--terminal") == 0 ||
-        strcmp(argv[i], "-t") == 0) {
-      fprintf(stderr,
-              "mwm-config-cli: terminal TUI has been removed; use the Wayland GUI.\n");
-      return 2;
-    } else if (strcmp(argv[i], "--tab") == 0) {
+    if (strcmp(argv[i], "--tab") == 0) {
       if (i + 1 >= argc) {
         fprintf(stderr, "mwm-config-cli: --tab requires a tab name\n");
         return 2;
@@ -4425,7 +4421,6 @@ int main(int argc, char **argv) {
              "  (default)                             Opens native Wayland ModernWM Configuration GUI\n"
              "  --tab <name>                          Open directly on tab (wallpaper|decoration|tiling|colors|status_bar|keybinds|input|session|renderer|lock_idle)\n"
              "  --wallpaper-picker                    Open directly on the built-in Wallpaper Picker tab\n"
-
              "  --set-wallpaper <path|none> [mode]    Set built-in wallpaper (modes: fill|fit|stretch|center|tile|solid)\n"
              "  --wallpaper-mode <mode>               Set wallpaper scaling mode\n"
              "  --wallpaper-color <#RRGGBB|none>      Set solid/letterbox background hex color\n"
@@ -4457,8 +4452,11 @@ int main(int argc, char **argv) {
     fprintf(stderr,
             "mwm-config-cli: no Wayland display (WAYLAND_DISPLAY unset).\n"
             "  Start ModernWM/Wayland, then try again.\n");
+    mwm_cfg_free_config(&state);
     return 1;
   }
 
-  return mwm_cfg_run_wayland_gui(&state, existed, config_dir, config_path, initial_tab);
+  int rc = mwm_cfg_run_wayland_gui(&state, existed, config_dir, config_path, initial_tab);
+  mwm_cfg_free_config(&state);
+  return rc;
 }

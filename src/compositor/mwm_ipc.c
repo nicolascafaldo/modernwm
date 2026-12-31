@@ -554,7 +554,7 @@ static void build_ipc_reply(struct modernwm_server *server, const char *req,
     if (strcasecmp(act, "suspend") == 0 && server->idle_lock_before_suspend && !server->session_locked) {
       lock_session_now(server);
     }
-    bool ok = mwm_system_power_action(server, act);
+    bool ok = mwm_system_power_action(act);
     jb_kv_bool(&jb, &first, "ok", ok);
     jb_kv_str(&jb, &first, "action", act);
   } else if (strcasecmp(cmd, "night_light") == 0 || strncasecmp(cmd, "night_light ", 12) == 0) {
@@ -682,11 +682,10 @@ static void build_ipc_reply(struct modernwm_server *server, const char *req,
     /* Audit F4: IPC `exec` is argv-form only. spawn_command() would route
      * shell metacharacters (pipes, redirection, $(), globs, ...) to
      * `/bin/sh -c`; over IPC that makes any token holder a shell, which is
-     * more than every in-tree caller needs: modernwm-launcher shell-quotes
-     * argv tokens before sending, mmenu sends bare program names or a
-     * quoted home path, and .desktop Exec strings are argv-shaped. A
-     * metachar-bearing command is refused (ok:false, fail-closed for the
-     * launcher/menu fallbacks) instead of being silently shell-expanded.
+     * more than every in-tree caller needs: mmenu shell-quotes argv tokens
+     * before sending, and .desktop Exec strings are argv-shaped. A
+     * metachar-bearing command is refused (ok:false, fail-closed for menu
+     * fallbacks) instead of being silently shell-expanded.
      * Compositor-internal spawns (keybinds, config commands) are unaffected
      * and keep their existing spawn_command() semantics. */
     bool ok = (ecmd[0] != '\0') && !mwm_cmd_needs_shell(ecmd);
@@ -703,6 +702,10 @@ static void build_ipc_reply(struct modernwm_server *server, const char *req,
     if (ok) server->allow_oneway_paste_once = true;
     jb_kv_bool(&jb, &first, "ok", ok);
     jb_kv_int(&jb, &first, "workspace", server->active_workspace_idx);
+  } else if (strcasecmp(cmd, "toggle_launcher") == 0) {
+    toggle_launcher(server);
+    jb_kv_bool(&jb, &first, "ok", true);
+    jb_kv_str(&jb, &first, "action", "toggle_launcher");
   } else if (strcasecmp(cmd, "output_save") == 0) {
     bool ok = mwm_save_outputs_config(server);
     jb_kv_bool(&jb, &first, "ok", ok);
@@ -740,9 +743,7 @@ static void build_ipc_reply(struct modernwm_server *server, const char *req,
     while (*act == ' ' || *act == '\t') act++;
     if (!act[0]) act = "play-pause";
     MwmMprisAction ma = MWM_MPRIS_PLAY_PAUSE;
-    if (strcasecmp(act, "next") == 0) ma = MWM_MPRIS_NEXT;
-    else if (strcasecmp(act, "previous") == 0 || strcasecmp(act, "prev") == 0) ma = MWM_MPRIS_PREVIOUS;
-    else if (strcasecmp(act, "stop") == 0) ma = MWM_MPRIS_STOP;
+    (void)mwm_mpris_parse_action(act, &ma);
     char player[128] = "";
     MwmErr merr = mwm_mpris_send(ma, player, sizeof(player));
     jb_kv_bool(&jb, &first, "ok", merr == MWM_OK);
