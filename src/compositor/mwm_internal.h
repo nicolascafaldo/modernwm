@@ -257,7 +257,7 @@ bool ensure_xdg_runtime_dir(void);
 void sync_session_environment(bool push_to_session);
 void sanitize_cursor_theme_name(char *dst, size_t dst_sz, const char *src);
 void merge_xwayland_xrdb(int dpi, const char *rgba, int cursor_size,
-                         const char *cursor_theme, bool run_xhost_root);
+                         const char *cursor_theme);
 bool is_auth_or_dialog_app(const char *app_id, const char *title);
 void start_polkit_agent(struct modernwm_server *server);
 void poll_polkit_agent(struct modernwm_server *server);

@@ -348,8 +348,7 @@ void sanitize_cursor_theme_name(char *dst, size_t dst_sz, const char *src) {
 }
 
 void merge_xwayland_xrdb(int dpi, const char *rgba, int cursor_size,
-                         const char *cursor_theme, bool run_xhost_root) {
-  (void)run_xhost_root;
+                         const char *cursor_theme) {
   char safe_theme[64];
   sanitize_cursor_theme_name(safe_theme, sizeof(safe_theme), cursor_theme);
   const char *safe_rgba = (rgba && rgba[0]) ? rgba : "rgb";
